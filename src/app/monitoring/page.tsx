@@ -40,6 +40,16 @@ const AWOS_HISTORY_URL = `${BASE_URL}/rest/v1/awos_data?select=*&order=id.desc&l
 const LATEST_METAR_URL = `${BASE_URL}/rest/v1/metar_speci?select=*&report_type=eq.METAR&order=log_timestamp.desc&limit=1&apikey=${API_KEY}`;
 const LATEST_SPECI_URL = `${BASE_URL}/rest/v1/metar_speci?select=*&report_type=eq.SPECI&order=log_timestamp.desc&limit=1&apikey=${API_KEY}`;
 
+const ALL_AIRCRAFT_IDS = AIRCRAFT_THRESHOLDS.map((a) => a.id);
+
+const AIRCRAFT_GRID_CLASS: Record<number, string> = {
+  1: "grid-cols-1",
+  2: "grid-cols-1 sm:grid-cols-2",
+  3: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
+  4: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4",
+  5: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5",
+};
+
 interface MetarSpeciItem {
   rawMetar: string;
   logTimeWita: string;
@@ -501,6 +511,11 @@ export default function MonitoringPage() {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isWindLegendOpen, setIsWindLegendOpen] = useState(false);
 
+  const [visibleAircraftIds, setVisibleAircraftIds] =
+    useState<string[]>(ALL_AIRCRAFT_IDS);
+  const [isAircraftFilterOpen, setIsAircraftFilterOpen] = useState(false);
+  const aircraftFilterRef = useRef<HTMLDivElement | null>(null);
+
   const [rows, setRows] = useState<AwosRawRow[]>([]);
   const [selectedSensor, setSelectedSensor] = useState<SensorKey>("site04");
   const [trendInterval, setTrendInterval] = useState<TrendInterval>(5);
@@ -557,6 +572,70 @@ export default function MonitoringPage() {
       // ignore
     }
   }, []);
+
+  // Muat pilihan pesawat aktif terakhir dari localStorage
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("wals_visible_aircraft");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          const validIds = parsed.filter(
+            (id): id is string =>
+              typeof id === "string" && ALL_AIRCRAFT_IDS.includes(id),
+          );
+          if (validIds.length > 0) {
+            setVisibleAircraftIds(validIds);
+          }
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  // Tutup dropdown filter pesawat saat klik di luar area dropdown
+  useEffect(() => {
+    if (!isAircraftFilterOpen) return;
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        aircraftFilterRef.current &&
+        !aircraftFilterRef.current.contains(event.target as Node)
+      ) {
+        setIsAircraftFilterOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [isAircraftFilterOpen]);
+
+  const toggleAircraftVisibility = (id: string) => {
+    setVisibleAircraftIds((prev) => {
+      const isSelected = prev.includes(id);
+      if (isSelected && prev.length === 1) return prev;
+      const next = isSelected
+        ? prev.filter((item) => item !== id)
+        : [...prev, id];
+      try {
+        localStorage.setItem("wals_visible_aircraft", JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const selectAllAircraft = () => {
+    setVisibleAircraftIds(ALL_AIRCRAFT_IDS);
+    try {
+      localStorage.setItem(
+        "wals_visible_aircraft",
+        JSON.stringify(ALL_AIRCRAFT_IDS),
+      );
+    } catch {
+      // ignore
+    }
+  };
 
   const toggleTheme = () => {
     setIsDark((prev) => {
@@ -713,7 +792,18 @@ export default function MonitoringPage() {
     () => evaluateAllAircraft(latestRow, row5mAgo, rows),
     [latestRow, row5mAgo, rows],
   );
+  const visibleAircraftEvals = useMemo(
+    () => aircraftEvals.filter((ac) => visibleAircraftIds.includes(ac.id)),
+    [aircraftEvals, visibleAircraftIds],
+  );
   const statusHistory = useMemo(() => buildStatusHistory30m(rows), [rows]);
+  const visibleStatusHistory = useMemo(
+    () =>
+      statusHistory.filter((item) =>
+        visibleAircraftIds.includes(item.aircraftId),
+      ),
+    [statusHistory, visibleAircraftIds],
+  );
 
   // Peta transisi terbaru per pesawat dalam 30 menit terakhir
   const latestTransitionByAircraft = useMemo(() => {
@@ -726,7 +816,7 @@ export default function MonitoringPage() {
     return map;
   }, [statusHistory]);
 
-  // Toast + Sound Alert saat status berubah (lengkap dengan penyebabnya)
+  // Toast + Sound Alert saat status berubah (khusus pesawat aktif yang dicentang)
   useEffect(() => {
     if (aircraftEvals.length === 0 || !latestRow) return;
     const prevMap = prevStatusRef.current;
@@ -738,7 +828,9 @@ export default function MonitoringPage() {
 
     aircraftEvals.forEach((ev) => {
       const prev = prevMap[ev.id];
-      if (!isInitial && prev && prev !== ev.status) {
+      const isVisible = visibleAircraftIds.includes(ev.id);
+
+      if (!isInitial && isVisible && prev && prev !== ev.status) {
         const isRecoveringToAman = ev.status === "AMAN";
         newAlerts.push({
           id: `${Date.now()}-${ev.id}`,
@@ -769,7 +861,7 @@ export default function MonitoringPage() {
         playStatusAlert(highestChangedLevel);
       }
     }
-  }, [aircraftEvals, latestRow, soundEnabled]);
+  }, [aircraftEvals, latestRow, soundEnabled, visibleAircraftIds]);
 
   useEffect(() => {
     if (toasts.length === 0) return;
@@ -1232,16 +1324,18 @@ export default function MonitoringPage() {
                   </div>
                 </div>
 
-                {/* CUACA, AWAN, & LIGHTNING (KHUSUS SENSOR MID) */}
+                {/* CUACA (RWY 04/22), AWAN, & LIGHTNING (KHUSUS SENSOR MID) */}
                 <div className={`rounded-xl p-3.5 space-y-2 ${subCard}`}>
-                  <div className="flex items-center justify-between text-xs sm:text-sm gap-2">
-                    <span className={textSub}>Cuaca</span>
-                    <span className={`font-bold text-right ${textMain}`}>
-                      {currentReading.pw !== "-"
-                        ? currentReading.pw
-                        : "NSW / Cerah"}
-                    </span>
-                  </div>
+                  {selectedSensor !== "middle" && (
+                    <div className="flex items-center justify-between text-xs sm:text-sm gap-2">
+                      <span className={textSub}>Cuaca</span>
+                      <span className={`font-bold text-right ${textMain}`}>
+                        {currentReading.pw !== "-"
+                          ? currentReading.pw
+                          : "NSW / Cerah"}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between text-xs sm:text-sm gap-2">
                     <span className={textSub}>Awan</span>
                     <span
@@ -2020,7 +2114,7 @@ export default function MonitoringPage() {
           </div>
         </section>
 
-        {/* ROW 2: 5 KARTU STATUS PESAWAT BERGRADASI + LEGENDA AMAN-AWAS INTERAKTIF */}
+        {/* ROW 2: KARTU STATUS PESAWAT BERGRADASI + FILTER CHECKLIST + LEGENDA AMAN-AWAS INTERAKTIF */}
         <section className="space-y-3">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5">
             <div>
@@ -2029,33 +2123,132 @@ export default function MonitoringPage() {
               </h2>
             </div>
 
-            {/* LEGENDA AMAN - AWAS YANG BISA DIKLIK */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className={`text-[11px] font-medium mr-1 ${textSub}`}>
-                Panduan Status:
-              </span>
-              {LEVELS.map((lvl) => (
+            <div className="flex flex-wrap items-center gap-2">
+              {/* DROPDOWN CHECKLIST PESAWAT AKTIF */}
+              <div className="relative" ref={aircraftFilterRef}>
                 <button
-                  key={lvl}
-                  onClick={() => setLegendModalLevel(lvl)}
-                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold border flex items-center gap-1.5 transition cursor-pointer ${
-                    isDark
-                      ? LEVEL_META[lvl].darkPill
-                      : LEVEL_META[lvl].lightPill
-                  }`}
+                  type="button"
+                  onClick={() => setIsAircraftFilterOpen((prev) => !prev)}
+                  className={`px-3 py-1 rounded-full text-[11px] font-bold border flex items-center gap-1.5 transition cursor-pointer ${subCard} ${textMain} hover:opacity-85`}
                 >
-                  <span
-                    className={`h-2 w-2 rounded-full ${LEVEL_META[lvl].dotColor}`}
-                  />
-                  {lvl}
+                  <span>
+                    Pesawat Aktif ({visibleAircraftIds.length}/
+                    {ALL_AIRCRAFT_IDS.length})
+                  </span>
+                  <svg
+                    viewBox="0 0 24 24"
+                    className={`w-3.5 h-3.5 transition-transform ${textSub} ${
+                      isAircraftFilterOpen ? "rotate-180" : ""
+                    }`}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <path
+                      d="M6 9l6 6 6-6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
                 </button>
-              ))}
+
+                {isAircraftFilterOpen && (
+                  <div
+                    className={`absolute left-0 md:left-auto md:right-0 mt-2 w-64 rounded-2xl p-3 shadow-xl z-30 space-y-2 ${card}`}
+                  >
+                    <div
+                      className={`flex items-center justify-between pb-2 border-b ${divider}`}
+                    >
+                      <span
+                        className={`text-[11px] font-bold uppercase tracking-wider ${textSub}`}
+                      >
+                        Tampilkan Pesawat
+                      </span>
+                      <button
+                        type="button"
+                        onClick={selectAllAircraft}
+                        className="text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
+                      >
+                        Pilih Semua
+                      </button>
+                    </div>
+
+                    <div className="space-y-1">
+                      {AIRCRAFT_THRESHOLDS.map((cfg) => {
+                        const checked = visibleAircraftIds.includes(cfg.id);
+                        const isLastChecked =
+                          checked && visibleAircraftIds.length === 1;
+                        return (
+                          <label
+                            key={cfg.id}
+                            className={`flex items-center gap-2.5 px-2 py-1.5 rounded-lg text-xs transition ${
+                              isLastChecked
+                                ? "opacity-60 cursor-not-allowed"
+                                : isDark
+                                  ? "hover:bg-slate-800/80 cursor-pointer"
+                                  : "hover:bg-slate-100 cursor-pointer"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={isLastChecked}
+                              onChange={() => toggleAircraftVisibility(cfg.id)}
+                              className="w-4 h-4 rounded accent-emerald-600 cursor-pointer shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div
+                                className={`font-semibold truncate ${textMain}`}
+                              >
+                                {cfg.name}
+                              </div>
+                              <div
+                                className={`text-[10px] truncate ${textSub}`}
+                              >
+                                {cfg.subtitle}
+                              </div>
+                            </div>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* LEGENDA AMAN - AWAS YANG BISA DIKLIK */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className={`text-[11px] font-medium mr-1 ${textSub}`}>
+                  Panduan Status:
+                </span>
+                {LEVELS.map((lvl) => (
+                  <button
+                    key={lvl}
+                    onClick={() => setLegendModalLevel(lvl)}
+                    className={`px-2.5 py-1 rounded-full text-[11px] font-bold border flex items-center gap-1.5 transition cursor-pointer ${
+                      isDark
+                        ? LEVEL_META[lvl].darkPill
+                        : LEVEL_META[lvl].lightPill
+                    }`}
+                  >
+                    <span
+                      className={`h-2 w-2 rounded-full ${LEVEL_META[lvl].dotColor}`}
+                    />
+                    {lvl}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 
-          {/* 5 KARTU GRADASI MODERN */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
-            {aircraftEvals.map((ac) => {
+          {/* KARTU GRADASI MODERN (GRID OTOMATIS MENYESUAIKAN JUMLAH PESAWAT AKTIF) */}
+          <div
+            className={`grid gap-4 ${
+              AIRCRAFT_GRID_CLASS[visibleAircraftEvals.length] ??
+              "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5"
+            }`}
+          >
+            {visibleAircraftEvals.map((ac) => {
               const meta = LEVEL_META[ac.status];
               const lastChange = latestTransitionByAircraft[ac.id];
               const isAlert = ac.status !== "AMAN";
@@ -2483,22 +2676,23 @@ export default function MonitoringPage() {
                 Histori Perubahan Status (30 Menit Terakhir)
               </h2>
               <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
-                {statusHistory.length} event
+                {visibleStatusHistory.length} event
               </span>
-              {!isHistoryOpen && statusHistory.length > 0 && (
+              {!isHistoryOpen && visibleStatusHistory.length > 0 && (
                 <span className={`hidden md:inline text-xs ${textSub}`}>
-                  Terakhir: {statusHistory[0].aircraftName} (
-                  {statusHistory[0].from} →{" "}
+                  Terakhir: {visibleStatusHistory[0].aircraftName} (
+                  {visibleStatusHistory[0].from} →{" "}
                   <strong
                     className={
                       isDark
-                        ? LEVEL_META[statusHistory[0].to].darkText
-                        : LEVEL_META[statusHistory[0].to].lightText
+                        ? LEVEL_META[visibleStatusHistory[0].to].darkText
+                        : LEVEL_META[visibleStatusHistory[0].to].lightText
                     }
                   >
-                    {statusHistory[0].to}
+                    {visibleStatusHistory[0].to}
                   </strong>
-                  : {statusHistory[0].reason}) • {statusHistory[0].timeLabel}
+                  : {visibleStatusHistory[0].reason}) •{" "}
+                  {visibleStatusHistory[0].timeLabel}
                 </span>
               )}
             </div>
@@ -2525,14 +2719,14 @@ export default function MonitoringPage() {
 
           {isHistoryOpen && (
             <div className={`px-5 pb-5 pt-3 border-t ${divider}`}>
-              {statusHistory.length === 0 ? (
+              {visibleStatusHistory.length === 0 ? (
                 <p className={`text-xs py-6 text-center ${textSub}`}>
                   Tidak ada perubahan status dalam 30 menit terakhir. Seluruh
-                  kategori pesawat stabil.
+                  kategori pesawat aktif stabil.
                 </p>
               ) : (
                 <div className="space-y-3">
-                  {statusHistory.map((item) => (
+                  {visibleStatusHistory.map((item) => (
                     <div
                       key={item.id}
                       className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-xl px-4 py-3 ${subCard}`}
@@ -2761,11 +2955,19 @@ export default function MonitoringPage() {
                   </div>
                 )}
 
+                {legendModalLevel === "WASPADA" && (
+                  <p className={`text-[11px] mt-2 ${textSub}`}>
+                    * Status <strong>WASPADA</strong> juga aktif otomatis saat
+                    terdeteksi aktivitas Lightning (
+                    <code className="font-mono">LTG</code>) di sensor MID.
+                  </p>
+                )}
                 {legendModalLevel === "SIAGA" && (
                   <p className={`text-[11px] mt-2 ${textSub}`}>
                     * Status <strong>SIAGA</strong> juga aktif otomatis saat
-                    terdeteksi aktivitas petir/TS atau Potensi SFC Wind Shear
-                    (10–14 kt).
+                    terdeteksi Thunderstorm (
+                    <code className="font-mono">TS</code>) di RWY 04/22 atau
+                    Potensi SFC Wind Shear (10–14 kt).
                   </p>
                 )}
                 {legendModalLevel === "AWAS" && (
