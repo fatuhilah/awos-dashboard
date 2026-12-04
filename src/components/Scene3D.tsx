@@ -14,6 +14,7 @@ import {
   ComponentRef,
   Suspense,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -21,9 +22,9 @@ import {
 import * as THREE from "three";
 
 export interface AwosPoint {
-  wd?: number | null;
-  ws?: number | null;
-  vis?: number | null;
+  wd?: number | string | null;
+  ws?: number | string | null;
+  vis?: number | string | null;
   sky?: string | null;
   ltx?: string | null;
 }
@@ -41,7 +42,9 @@ interface SceneProps {
   droneMode?: boolean;
 }
 
-const RUNWAY_ROTATION_DEG = -40;
+// True heading RWY 04 = 044.4° (RWY 22 = 224.4°)
+const RUNWAY_04_TRUE_DEG = 44.4;
+const RUNWAY_ROTATION_DEG = -RUNWAY_04_TRUE_DEG;
 const RUNWAY_ROTATION_Y = THREE.MathUtils.degToRad(RUNWAY_ROTATION_DEG);
 const SIN_RWY = Math.sin(RUNWAY_ROTATION_Y);
 const COS_RWY = Math.cos(RUNWAY_ROTATION_Y);
@@ -54,6 +57,14 @@ const MOVEMENT_KEYS = new Set([
   "Space",
   "ShiftLeft",
 ]);
+
+function toFiniteNum(val: unknown): number | null {
+  if (val === null || val === undefined || val === "" || val === "-") {
+    return null;
+  }
+  const n = Number(val);
+  return Number.isFinite(n) ? n : null;
+}
 
 /** Interpolasi sudut terpendek pada lingkaran 0–360° */
 function lerpAngle(a: number, b: number, t: number): number {
@@ -69,12 +80,12 @@ function sampleWind(
   mid?: AwosPoint,
   site22?: AwosPoint,
 ) {
-  const wdMid = mid?.wd ?? 40;
-  const wsMid = mid?.ws ?? 0;
-  const wd04 = site04?.wd ?? wdMid;
-  const ws04 = site04?.ws ?? wsMid;
-  const wd22 = site22?.wd ?? wdMid;
-  const ws22 = site22?.ws ?? wsMid;
+  const wdMid = toFiniteNum(mid?.wd) ?? RUNWAY_04_TRUE_DEG;
+  const wsMid = toFiniteNum(mid?.ws) ?? 0;
+  const wd04 = toFiniteNum(site04?.wd) ?? wdMid;
+  const ws04 = toFiniteNum(site04?.ws) ?? wsMid;
+  const wd22 = toFiniteNum(site22?.wd) ?? wdMid;
+  const ws22 = toFiniteNum(site22?.ws) ?? wsMid;
 
   // Proyeksi koordinat dunia ke sumbu lokal Z runway (04 = +Z, 22 = -Z)
   const localZ = x * SIN_RWY + z * COS_RWY;
@@ -95,11 +106,12 @@ function sampleWind(
 }
 
 function getWindColor(speed: number): string {
-  if (speed < 5) return "#74b9ff";
-  if (speed < 10) return "#55efc4";
-  if (speed < 15) return "#ffeaa7";
-  if (speed < 20) return "#fab1a0";
-  return "#ff7675";
+  if (speed < 5) return "#74b9ff"; // < 5 kt
+  if (speed <= 10) return "#55efc4"; // 5 - 10 kt
+  if (speed <= 15) return "#ffeaa7"; // 11 - 15 kt
+  if (speed <= 20) return "#ff9f43"; // 16 - 20 kt
+  if (speed <= 25) return "#ff5252"; // 21 - 25 kt
+  return "#d946ef"; // > 25 kt
 }
 
 function fixGLB(scene: THREE.Group): THREE.Group {
@@ -381,10 +393,10 @@ function AwosTower({
   label,
 }: {
   position: [number, number, number];
-  windDir?: number | null;
+  windDir?: number | string | null;
   label: string;
 }) {
-  const windValue = typeof windDir === "number" ? windDir : 0;
+  const windValue = toFiniteNum(windDir) ?? 0;
   const vaneRotationY = THREE.MathUtils.degToRad(180 - windValue);
   const finalRotation = vaneRotationY - RUNWAY_ROTATION_Y;
 
@@ -427,7 +439,7 @@ function AwosTower({
   );
 }
 
-// ANGIN 3D PARTIKEL
+// ANGIN 3D GAYA WINDY (WARNA SESUAI LEGENDA ANGIN)
 function Wind3DParticles({
   site04,
   mid,
@@ -437,28 +449,128 @@ function Wind3DParticles({
   mid?: AwosPoint;
   site22?: AwosPoint;
 }) {
-  const count = 1500;
+  const count = 1800;
   const meshRef = useRef<THREE.InstancedMesh>(null);
   const dummy = useMemo(() => new THREE.Object3D(), []);
   const colorObj = useMemo(() => new THREE.Color(), []);
+  const defaultColor = useMemo(() => new THREE.Color("#74b9ff"), []);
+
+  // Geometri 2 bidang silang meruncing (kepala di -Z, ekor di +Z) agar terlihat dari atas & samping
+  const streakGeometry = useMemo(() => {
+    const geo = new THREE.BufferGeometry();
+    const wHead = 0.5;
+    const wTail = 0.16;
+
+    const positions = new Float32Array([
+      // Bidang Horizontal (XZ)
+      -wTail,
+      0,
+      0.5,
+      wTail,
+      0,
+      0.5,
+      wHead,
+      0,
+      -0.5,
+      -wHead,
+      0,
+      -0.5,
+      // Bidang Vertikal (YZ)
+      0,
+      -wTail,
+      0.5,
+      0,
+      wTail,
+      0.5,
+      0,
+      wHead,
+      -0.5,
+      0,
+      -wHead,
+      -0.5,
+    ]);
+
+    const uvs = new Float32Array([
+      0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0,
+    ]);
+
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+    geo.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+    return geo;
+  }, []);
+
+  // Masker alpha murni putih agar warna instance 100% mengikuti hex getWindColor()
+  const streakTexture = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = 128;
+    canvas.height = 32;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+
+    const gradX = ctx.createLinearGradient(0, 0, 128, 0);
+    gradX.addColorStop(0.0, "rgba(255, 255, 255, 0.0)");
+    gradX.addColorStop(0.5, "rgba(255, 255, 255, 0.38)");
+    gradX.addColorStop(0.92, "rgba(255, 255, 255, 1.0)");
+    gradX.addColorStop(1.0, "rgba(255, 255, 255, 0.0)");
+    ctx.fillStyle = gradX;
+    ctx.fillRect(0, 0, 128, 32);
+
+    ctx.globalCompositeOperation = "destination-in";
+    const gradY = ctx.createLinearGradient(0, 0, 0, 32);
+    gradY.addColorStop(0.0, "rgba(255, 255, 255, 0.0)");
+    gradY.addColorStop(0.3, "rgba(255, 255, 255, 0.92)");
+    gradY.addColorStop(0.5, "rgba(255, 255, 255, 1.0)");
+    gradY.addColorStop(0.7, "rgba(255, 255, 255, 0.92)");
+    gradY.addColorStop(1.0, "rgba(255, 255, 255, 0.0)");
+    ctx.fillStyle = gradY;
+    ctx.fillRect(0, 0, 128, 32);
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.needsUpdate = true;
+    return tex;
+  }, []);
 
   const particles = useMemo(
     () =>
       Array.from({ length: count }, () => ({
-        x: (Math.random() - 0.5) * 400,
-        baseY: 2 + Math.random() * 6,
-        z: (Math.random() - 0.5) * 400,
-        speedFactor: 0.6 + Math.random() * 0.6,
+        x: (Math.random() - 0.5) * 480,
+        baseY: 1.8 + Math.random() * 8,
+        z: (Math.random() - 0.5) * 480,
+        speedFactor: 0.75 + Math.random() * 0.5,
+        life: Math.random(),
+        lifeSpeed: 0.22 + Math.random() * 0.2,
       })),
     [count],
   );
+
+  useLayoutEffect(() => {
+    const mesh = meshRef.current;
+    if (!mesh) return;
+    for (let i = 0; i < count; i++) {
+      mesh.setColorAt(i, defaultColor);
+    }
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }, [count, defaultColor]);
 
   useFrame((_, delta) => {
     const mesh = meshRef.current;
     if (!mesh) return;
 
+    const dt = Math.min(delta, 0.05);
+
     for (let i = 0; i < particles.length; i++) {
       const p = particles[i];
+      p.life += dt * p.lifeSpeed;
+
+      if (p.life >= 1 || Math.abs(p.x) > 250 || Math.abs(p.z) > 250) {
+        p.x = (Math.random() - 0.5) * 480;
+        p.z = (Math.random() - 0.5) * 480;
+        p.baseY = 1.8 + Math.random() * 8;
+        p.life = 0;
+      }
+
       const { dir: curDir, speed: curSpeed } = sampleWind(
         p.x,
         p.z,
@@ -468,20 +580,24 @@ function Wind3DParticles({
       );
 
       const toRad = THREE.MathUtils.degToRad(curDir + 180);
-      const velocity = Math.max(curSpeed, 1) * 1.5 * p.speedFactor * delta;
+      const velocity = Math.max(curSpeed, 1.5) * 2.2 * p.speedFactor * dt;
 
       p.x += Math.sin(toRad) * velocity;
       p.z -= Math.cos(toRad) * velocity;
 
-      if (Math.abs(p.x) > 200 || Math.abs(p.z) > 200) {
-        p.x = (Math.random() - 0.5) * 400;
-        p.z = (Math.random() - 0.5) * 400;
-      }
+      const fade = Math.sin(p.life * Math.PI);
+      const streakLength =
+        THREE.MathUtils.clamp(5 + curSpeed * 0.95, 5, 25) *
+        (0.35 + 0.65 * fade);
+      const thickness = (0.7 + Math.min(curSpeed, 20) * 0.025) * fade;
 
       dummy.position.set(p.x, p.baseY, p.z);
-      dummy.scale.set(1, 1, 1);
+      dummy.rotation.set(0, -toRad, 0);
+      dummy.scale.set(thickness, thickness, streakLength);
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
+
+      // 100% mengikuti warna legenda (<5, 5-10, 10-15, 15-20, >20 kt)
       mesh.setColorAt(i, colorObj.set(getWindColor(curSpeed)));
     }
 
@@ -490,9 +606,19 @@ function Wind3DParticles({
   });
 
   return (
-    <instancedMesh ref={meshRef} args={[undefined, undefined, count]}>
-      <sphereGeometry args={[0.5, 8, 8]} />
-      <meshStandardMaterial transparent opacity={0.6} roughness={0.5} />
+    <instancedMesh
+      ref={meshRef}
+      args={[streakGeometry, undefined, count]}
+      frustumCulled={false}
+    >
+      <meshBasicMaterial
+        map={streakTexture}
+        transparent
+        opacity={0.95}
+        depthWrite={false}
+        toneMapped={false}
+        side={THREE.DoubleSide}
+      />
     </instancedMesh>
   );
 }
@@ -608,8 +734,8 @@ export default function Scene3D({
   else if (isAfternoon) sunPos = [-150, 20, -150];
 
   const minVis = Math.min(
-    awosData?.site04?.vis ?? 10000,
-    awosData?.site22?.vis ?? 10000,
+    toFiniteNum(awosData?.site04?.vis) ?? 10000,
+    toFiniteNum(awosData?.site22?.vis) ?? 10000,
   );
 
   let fogDensity = isNight ? 0.001 : 0.0003;

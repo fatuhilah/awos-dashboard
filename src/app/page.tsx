@@ -271,16 +271,27 @@ export default function Home() {
 
               {/* LEGENDA ANGIN */}
               <div className="hidden xl:flex bg-black/60 backdrop-blur-md border border-white/10 p-2.5 rounded-2xl items-center gap-3">
-                <p className="text-[10px] text-gray-300">WIND (kt)</p>
+                <p className="text-[10px] text-gray-300 font-semibold">
+                  WIND (kt)
+                </p>
                 <div className="flex text-[10px] font-bold">
                   <div className="bg-[#74b9ff] px-2 py-1 text-black rounded-l-md">
-                    &lt;5
+                    &lt; 5
                   </div>
-                  <div className="bg-[#55efc4] px-2 py-1 text-black">5-10</div>
-                  <div className="bg-[#ffeaa7] px-2 py-1 text-black">10-15</div>
-                  <div className="bg-[#fab1a0] px-2 py-1 text-black">15-20</div>
-                  <div className="bg-[#ff7675] px-2 py-1 text-white rounded-r-md">
-                    &gt;20
+                  <div className="bg-[#55efc4] px-2 py-1 text-black">
+                    5 - 10
+                  </div>
+                  <div className="bg-[#ffeaa7] px-2 py-1 text-black">
+                    11 - 15
+                  </div>
+                  <div className="bg-[#ff9f43] px-2 py-1 text-black">
+                    16 - 20
+                  </div>
+                  <div className="bg-[#ff5252] px-2 py-1 text-white">
+                    21 - 25
+                  </div>
+                  <div className="bg-[#d946ef] px-2 py-1 text-white rounded-r-md">
+                    &gt; 25
                   </div>
                 </div>
               </div>
