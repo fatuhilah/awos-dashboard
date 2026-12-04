@@ -27,6 +27,8 @@ export interface AwosPoint {
   ws?: number | string | null;
   vis?: number | string | null;
   sky?: string | null;
+  pw?: string | null;
+  rain?: number | string | null;
   ltx?: string | null;
 }
 
@@ -1355,6 +1357,134 @@ function NightMoon({
   );
 }
 
+// EFEK HUJAN DINAMIS (BERDASARKAN KODE PW & SENSOR RAIN)
+function RainFX({
+  awosData,
+  isNight = false,
+}: {
+  awosData?: AwosData | null;
+  isNight?: boolean;
+}) {
+  const maxDrops = 2600;
+  const meshRef = useRef<THREE.InstancedMesh>(null);
+  const dummy = useMemo(() => new THREE.Object3D(), []);
+  const upVec = useMemo(() => new THREE.Vector3(0, 1, 0), []);
+  const dirVec = useMemo(() => new THREE.Vector3(), []);
+  const quat = useMemo(() => new THREE.Quaternion(), []);
+
+  // Deteksi status & intensitas hujan dari PW (RWY 04/22) dan RAIN (04/MID/22)
+  const { isRaining, intensity } = useMemo(() => {
+    const pw04 = (awosData?.site04?.pw ?? "").toUpperCase();
+    const pw22 = (awosData?.site22?.pw ?? "").toUpperCase();
+    const combinedPw = `${pw04} ${pw22}`;
+
+    const hasRainCode = /(RA|DZ|SHRA|TSRA)/.test(combinedPw);
+    const maxRainMm = Math.max(
+      toFiniteNum(awosData?.site04?.rain) ?? 0,
+      toFiniteNum(awosData?.mid?.rain) ?? 0,
+      toFiniteNum(awosData?.site22?.rain) ?? 0,
+    );
+
+    if (!hasRainCode && maxRainMm <= 0) {
+      return { isRaining: false, intensity: 0 };
+    }
+
+    // 1 = Gerimis/Ringan, 2 = Sedang, 3 = Lebat (+RA / TSRA / SHRA)
+    let level = 1;
+    if (/(\+RA|\+SHRA|\+TSRA|TSRA|SHRA)/.test(combinedPw) || maxRainMm >= 5) {
+      level = 3;
+    } else if (
+      (/\bRA\b/.test(combinedPw) && !/-RA/.test(combinedPw)) ||
+      maxRainMm >= 1
+    ) {
+      level = 2;
+    }
+
+    return { isRaining: true, intensity: level };
+  }, [awosData]);
+
+  const drops = useMemo(
+    () =>
+      Array.from({ length: maxDrops }, () => ({
+        x: (Math.random() - 0.5) * 380,
+        y: Math.random() * 85,
+        z: (Math.random() - 0.5) * 380,
+        fallSpeed: 55 + Math.random() * 25,
+      })),
+    [maxDrops],
+  );
+
+  useFrame((_, delta) => {
+    const mesh = meshRef.current;
+    if (!mesh || !isRaining) return;
+
+    const dt = Math.min(delta, 0.05);
+    const activeCount =
+      intensity === 3 ? maxDrops : intensity === 2 ? 1600 : 850;
+    mesh.count = activeCount;
+
+    // Ambil angin permukaan untuk kemiringan hujan
+    const refWind = sampleWind(
+      0,
+      0,
+      awosData?.site04,
+      awosData?.mid,
+      awosData?.site22,
+    );
+    const toRad = THREE.MathUtils.degToRad(refWind.dir + 180);
+    const windPush = Math.min(refWind.speed, 35) * 1.15;
+    const vx = Math.sin(toRad) * windPush;
+    const vz = -Math.cos(toRad) * windPush;
+
+    for (let i = 0; i < activeCount; i++) {
+      const d = drops[i];
+      const vy = -d.fallSpeed * (intensity === 3 ? 1.2 : 1);
+
+      d.x += vx * dt;
+      d.y += vy * dt;
+      d.z += vz * dt;
+
+      if (d.y < 0 || Math.abs(d.x) > 195 || Math.abs(d.z) > 195) {
+        d.x = (Math.random() - 0.5) * 380;
+        d.y = 65 + Math.random() * 25;
+        d.z = (Math.random() - 0.5) * 380;
+      }
+
+      // Arahkan kemiringan garis tetesan sesuai vektor jatuh + angin
+      dirVec.set(vx, vy, vz).normalize();
+      quat.setFromUnitVectors(upVec, dirVec);
+
+      dummy.position.set(d.x, d.y, d.z);
+      dummy.quaternion.copy(quat);
+      const streakScaleY =
+        intensity === 3 ? 1.35 : intensity === 2 ? 1.05 : 0.8;
+      dummy.scale.set(1, streakScaleY, 1);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+
+    mesh.instanceMatrix.needsUpdate = true;
+  });
+
+  if (!isRaining) return null;
+
+  return (
+    <instancedMesh
+      ref={meshRef}
+      args={[undefined, undefined, maxDrops]}
+      frustumCulled={false}
+    >
+      <cylinderGeometry args={[0.04, 0.04, 2.2, 4]} />
+      <meshBasicMaterial
+        color={isNight ? "#93c5fd" : "#e0f2fe"}
+        transparent
+        opacity={isNight ? 0.55 : 0.48}
+        depthWrite={false}
+      />
+    </instancedMesh>
+  );
+}
+
 export default function Scene3D({
   awosData,
   resetCameraTrigger,
@@ -1452,6 +1582,7 @@ export default function Scene3D({
           windDirDeg={refWind.dir}
           windSpeedKt={refWind.speed}
         />
+        <RainFX awosData={awosData} isNight={isNight} />
         <LightningFX ltx={ltxData} />
 
         {/* TANAH BERTEKSTUR RUMPUT */}

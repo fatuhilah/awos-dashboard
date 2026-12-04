@@ -2449,7 +2449,7 @@ export default function MonitoringPage() {
               <div
                 className={`flex flex-wrap items-center justify-between gap-1 pt-2 border-t text-[11px] font-mono ${divider} ${textSub}`}
               >
-                <span>Potensi ≥10 kt • Kuat ≥15 kt</span>
+                <span>Potensi ≥15 kt • Kuat ≥20 kt</span>
                 {windShear.maxDirDiff !== null && (
                   <span>ΔArah: {windShear.maxDirDiff}°</span>
                 )}

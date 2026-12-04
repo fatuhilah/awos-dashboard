@@ -655,13 +655,14 @@ export function evaluateWindShear(row?: AwosRawRow): WindShearResult {
   let summary =
     "Distribusi vektor angin sepanjang RWY 04–MID–22 seragam, tidak ada indikasi wind shear permukaan.";
 
-  // INDIKASI KUAT dipicu perbedaan spasial antar sensor (acuan umum LLWAS / ICAO Doc 9817 ≥ 15 kt)
-  if (topPair.diff >= 15 || headwindDiff >= 15) {
+  // INDIKASI KUAT dipicu perbedaan spasial signifikan (≥ 20 kt)
+  if (topPair.diff >= 20 || headwindDiff >= 20) {
     level = "INDIKASI KUAT";
     summary = `Perbedaan angin spasial signifikan (${topPair.label}: Δvektor ${topPair.diff} kt, Δheadwind ${headwindDiff} kt). Evaluasi penerbitan Wind Shear Alert.`;
   } else if (
-    topPair.diff >= 10 ||
-    headwindDiff >= 10 ||
+    // POTENSI mengacu pada ambang minimum LLWAS / ICAO Doc 9817 (≥ 15 kt)
+    topPair.diff >= 15 ||
+    headwindDiff >= 15 ||
     maxGustSpread >= 10 ||
     (maxDirDiff !== null && maxDirDiff >= 60)
   ) {
