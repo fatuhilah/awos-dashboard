@@ -1,6 +1,6 @@
 export type SafetyLevel = "AMAN" | "WASPADA" | "SIAGA" | "AWAS";
 export type SensorKey = "site04" | "middle" | "site22";
-export type TrendInterval = 5 | 10 | 15 | 30 | 60;
+export type TrendInterval = 1 | 5 | 10 | 15 | 30 | 60;
 export type WindShearLevel = "NORMAL" | "POTENSI" | "INDIKASI KUAT";
 export type AircraftCategoryType =
   | "jet"
@@ -23,6 +23,7 @@ export const WALS_CONFIG = {
 } as const;
 
 export const TREND_INTERVALS: { value: TrendInterval; label: string }[] = [
+  { value: 1, label: "1 Mnt" },
   { value: 5, label: "5 Mnt" },
   { value: 10, label: "10 Mnt" },
   { value: 15, label: "15 Mnt" },
@@ -81,6 +82,7 @@ export interface SensorReading {
   pw: string;
   sky: string;
   ltx: string;
+  solar: number | null;
 }
 
 export interface RunwayWindComponent {
@@ -295,6 +297,7 @@ export function extractSensor(
       pw: "-",
       sky: "-",
       ltx: "-",
+      solar: null,
     };
   }
 
@@ -315,8 +318,17 @@ export function extractSensor(
         : null,
     rain: toNum(row[`${p}_rain`]),
     pw: sensor === "middle" ? "-" : toStr(row[`${p}_pw`], "-"),
-    sky: toStr(row[`${p}_sky`], "-"),
+    sky: sensor === "middle" ? "-" : toStr(row[`${p}_sky`], "-"),
     ltx: sensor === "middle" ? toStr(row["middle_ltx"], "-") : "-",
+    solar:
+      sensor === "middle"
+        ? toNum(
+            row["middle_sol"] ??
+              row["middle_solar"] ??
+              row["middle_sr"] ??
+              row["middle_srad"],
+          )
+        : null,
   };
 }
 
@@ -324,7 +336,7 @@ export function findHistoricalRow(
   rows: AwosRawRow[],
   minutesAgo: number,
 ): AwosRawRow | undefined {
-  if (!rows || rows.length === 0) return undefined;
+  if (!rows || rows.length < 2) return undefined;
   const latestMs = new Date(rows[0].received_at).getTime();
   if (Number.isNaN(latestMs)) return undefined;
 
@@ -332,7 +344,9 @@ export function findHistoricalRow(
   let closest: AwosRawRow | undefined;
   let minDiff = Infinity;
 
-  for (const r of rows) {
+  // Mulai dari index 1 agar tidak membandingkan rows[0] dengan dirinya sendiri
+  for (let i = 1; i < rows.length; i++) {
+    const r = rows[i];
     const ms = new Date(r.received_at).getTime();
     if (Number.isNaN(ms)) continue;
     const diff = Math.abs(ms - targetMs);
@@ -342,12 +356,10 @@ export function findHistoricalRow(
     }
   }
 
-  // Toleransi maks 3 menit dari target waktu agar tidak mengambil data terlalu jauh
-  return minDiff <= Math.max(3, minutesAgo * 0.4) * 60 * 1000
-    ? closest
-    : undefined;
+  const maxToleranceMin =
+    minutesAgo === 1 ? 1.5 : Math.max(3, minutesAgo * 0.4);
+  return minDiff <= maxToleranceMin * 60 * 1000 ? closest : undefined;
 }
-
 export function calculateRunwayWind(
   runway: "04" | "22",
   windDir: number | null,

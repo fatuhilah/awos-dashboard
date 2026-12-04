@@ -1258,8 +1258,9 @@ export default function MonitoringPage() {
               </div>
 
               {/* TAB INTERVAL TREN (1 BARIS RAPI DI HP, UNDERLINE DI DESKTOP) */}
+              {/* TAB INTERVAL TREN */}
               <div
-                className={`grid grid-cols-5 gap-1 p-1 rounded-xl md:p-0 md:rounded-none md:bg-transparent md:border-0 md:flex md:items-center md:gap-4 md:border-b ${subCard} ${divider}`}
+                className={`grid grid-cols-6 gap-1 p-1 rounded-xl md:p-0 md:rounded-none md:bg-transparent md:border-0 md:flex md:items-center md:gap-4 md:border-b ${subCard} ${divider}`}
               >
                 {TREND_INTERVALS.map((iv) => {
                   const active = trendInterval === iv.value;
@@ -1268,13 +1269,13 @@ export default function MonitoringPage() {
                     <button
                       key={iv.value}
                       onClick={() => setTrendInterval(iv.value)}
-                      className={`py-1.5 md:py-0 md:pb-2 rounded-lg md:rounded-none text-xs sm:text-sm font-bold whitespace-nowrap transition cursor-pointer text-center md:border-b-2 ${
+                      className={`py-1.5 md:py-0 md:pb-2 rounded-lg md:rounded-none text-[11px] sm:text-sm font-bold whitespace-nowrap transition cursor-pointer text-center md:border-b-2 ${
                         active
                           ? "bg-pink-500 text-white md:bg-transparent md:border-pink-500 md:text-pink-600 dark:md:text-pink-400 shadow-xs md:shadow-none"
                           : `md:border-transparent ${textSub} hover:text-indigo-500`
                       }`}
                     >
-                      <span className="md:hidden">Δ {shortLabel}</span>
+                      <span className="md:hidden">{shortLabel}</span>
                       <span className="hidden md:inline">Δ {iv.label}</span>
                     </button>
                   );
@@ -1324,39 +1325,52 @@ export default function MonitoringPage() {
                   </div>
                 </div>
 
-                {/* CUACA (RWY 04/22), AWAN, & LIGHTNING (KHUSUS SENSOR MID) */}
+                {/* RWY 04/22: CUACA & AWAN | MID: SOLAR & LIGHTNING */}
                 <div className={`rounded-xl p-3.5 space-y-2 ${subCard}`}>
-                  {selectedSensor !== "middle" && (
-                    <div className="flex items-center justify-between text-xs sm:text-sm gap-2">
-                      <span className={textSub}>Cuaca</span>
-                      <span className={`font-bold text-right ${textMain}`}>
-                        {currentReading.pw !== "-"
-                          ? currentReading.pw
-                          : "NSW / Cerah"}
-                      </span>
-                    </div>
-                  )}
-                  <div className="flex items-center justify-between text-xs sm:text-sm gap-2">
-                    <span className={textSub}>Awan</span>
-                    <span
-                      className={`font-mono font-bold text-right truncate ${textMain}`}
-                    >
-                      {currentReading.sky || "-"}
-                    </span>
-                  </div>
-                  {selectedSensor === "middle" && (
-                    <div className="flex items-center justify-between text-xs sm:text-sm gap-2">
-                      <span className={textSub}>Lightning (LTX)</span>
-                      <span
-                        className={`font-mono font-bold text-right ${
-                          currentReading.ltx.includes("LTG")
-                            ? "text-rose-500"
-                            : textSub
-                        }`}
-                      >
-                        {currentReading.ltx || "Nihil"}
-                      </span>
-                    </div>
+                  {selectedSensor !== "middle" ? (
+                    <>
+                      <div className="flex items-center justify-between text-xs sm:text-sm gap-2">
+                        <span className={textSub}>Cuaca</span>
+                        <span className={`font-bold text-right ${textMain}`}>
+                          {currentReading.pw !== "-"
+                            ? currentReading.pw
+                            : "NSW / Cerah"}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-xs sm:text-sm gap-2">
+                        <span className={textSub}>Awan</span>
+                        <span
+                          className={`font-mono font-bold text-right truncate ${textMain}`}
+                        >
+                          {currentReading.sky || "-"}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex items-center justify-between text-xs sm:text-sm gap-2">
+                        <span className={textSub}>Solar</span>
+                        <span
+                          className={`font-mono font-bold text-right ${textMain}`}
+                        >
+                          {currentReading.solar !== null
+                            ? `${currentReading.solar} W/m²`
+                            : "-"}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-xs sm:text-sm gap-2">
+                        <span className={textSub}>Lightning (LTX)</span>
+                        <span
+                          className={`font-mono font-bold text-right ${
+                            currentReading.ltx.includes("LTG")
+                              ? "text-rose-500"
+                              : textSub
+                          }`}
+                        >
+                          {currentReading.ltx || "Nihil"}
+                        </span>
+                      </div>
+                    </>
                   )}
                 </div>
 
@@ -1840,14 +1854,16 @@ export default function MonitoringPage() {
                     </span>
                   </p>
                   <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 mt-0.5 text-[11px] sm:text-xs font-mono font-medium">
-                    <span className={getDeltaColor(rainDelta.direction)}>
-                      Δ {rainDelta.text}
-                    </span>
-                    <span className={textSub}>
-                      •{" "}
+                    <span
+                      className={
+                        (currentReading.rain ?? 0) > 0
+                          ? "text-sky-500 font-semibold"
+                          : textSub
+                      }
+                    >
                       {(currentReading.rain ?? 0) > 0
                         ? "Terdeteksi Hujan"
-                        : "Kering"}
+                        : "Kering / Nihil"}
                     </span>
                   </div>
                 </div>
