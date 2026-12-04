@@ -5,6 +5,7 @@ import {
   Billboard,
   Cloud,
   Clouds,
+  Line,
   OrbitControls,
   Sky,
   Text,
@@ -597,7 +598,7 @@ function Wind3DParticles({
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
 
-      // 100% mengikuti warna legenda (<5, 5-10, 10-15, 15-20, >20 kt)
+      // 100% mengikuti warna legenda (< 5, 5 - 10, 11 - 15, 16 - 20, 21 - 25, > 25 kt)
       mesh.setColorAt(i, colorObj.set(getWindColor(curSpeed)));
     }
 
@@ -624,39 +625,121 @@ function Wind3DParticles({
 }
 
 // GENERATOR AWAN
-function RealisticClouds({ skyString }: { skyString: string }) {
+// GENERATOR AWAN YANG LEBIH REALISTIS (VARIASI BENTUK, WAKTU & GERAK ANGIN)
+function RealisticClouds({
+  skyString,
+  isNight = false,
+  windDirDeg = 44.4,
+  windSpeedKt = 5,
+}: {
+  skyString: string;
+  isNight?: boolean;
+  windDirDeg?: number;
+  windSpeedKt?: number;
+}) {
   const str = (skyString || "").toUpperCase();
+  const groupRef = useRef<THREE.Group>(null);
+
+  const hasCbOrTcu = /\b(CB|TCU)\b/.test(str);
+  const isOvercast = str.includes("OVC") || str.includes("VV");
+  const isBroken = str.includes("BKN");
+  const isScattered = str.includes("SCT");
+  const isFew = str.includes("FEW");
 
   const cloudData = useMemo(() => {
     let count = 0;
-    if (str.includes("OVC") || str.includes("VV")) count = 25;
-    else if (str.includes("BKN")) count = 15;
-    else if (str.includes("SCT")) count = 8;
-    else if (str.includes("FEW")) count = 4;
+    if (isOvercast) count = 28;
+    else if (isBroken) count = 18;
+    else if (isScattered) count = 10;
+    else if (isFew) count = 5;
 
-    return Array.from({ length: count }, () => ({
-      x: (Math.random() - 0.5) * 400,
-      y: 50 + Math.random() * 20,
-      z: (Math.random() - 0.5) * 400,
-      op: 0.5 + Math.random() * 0.4,
-    }));
-  }, [str]);
+    if (hasCbOrTcu && count === 0) count = 8;
+
+    return Array.from({ length: count }, (_, idx) => {
+      // Distribusi melingkar/menyebar halus agar tidak menggumpal di satu sudut
+      const angle =
+        (idx / Math.max(count, 1)) * Math.PI * 2 + Math.random() * 0.8;
+      const radius = 35 + Math.random() * 210;
+      const x = Math.cos(angle) * radius + (Math.random() - 0.5) * 80;
+      const z = Math.sin(angle) * radius + (Math.random() - 0.5) * 80;
+
+      const baseAltitude = isOvercast ? 46 : isBroken ? 52 : 58;
+      const y = baseAltitude + Math.random() * (hasCbOrTcu ? 34 : 20);
+
+      const widthX = (hasCbOrTcu ? 24 : 20) + Math.random() * 22;
+      const heightY =
+        (hasCbOrTcu ? 18 : 8) + Math.random() * (hasCbOrTcu ? 10 : 7);
+      const depthZ = (hasCbOrTcu ? 24 : 20) + Math.random() * 22;
+
+      const opacity = isOvercast
+        ? 0.72 + Math.random() * 0.22
+        : 0.45 + Math.random() * 0.35;
+
+      const volume = 0.85 + Math.random() * 0.45;
+      const segments = isOvercast || hasCbOrTcu ? 24 : 18;
+
+      let color = "#f8fafc";
+      if (isNight) {
+        color = isOvercast || hasCbOrTcu ? "#1e293b" : "#334155";
+      } else if (isOvercast) {
+        color = idx % 3 === 0 ? "#64748b" : "#7f8c8d";
+      } else if (hasCbOrTcu && idx % 2 === 0) {
+        color = "#94a3b8";
+      } else if (isBroken && idx % 4 === 0) {
+        color = "#e2e8f0";
+      }
+
+      return {
+        x,
+        y,
+        z,
+        bounds: [widthX, heightY, depthZ] as [number, number, number],
+        opacity,
+        volume,
+        segments,
+        color,
+      };
+    });
+  }, [isOvercast, isBroken, isScattered, isFew, hasCbOrTcu, isNight]);
+
+  // Geser perlahan searah angin permukaan
+  useFrame((_, delta) => {
+    const grp = groupRef.current;
+    if (!grp || cloudData.length === 0) return;
+
+    const dt = Math.min(delta, 0.05);
+    const toRad = THREE.MathUtils.degToRad(windDirDeg + 180);
+    const driftSpeed = THREE.MathUtils.clamp(windSpeedKt, 1, 30) * 0.14 * dt;
+
+    grp.position.x += Math.sin(toRad) * driftSpeed;
+    grp.position.z -= Math.cos(toRad) * driftSpeed;
+
+    // Reset halus bila bergeser terlalu jauh agar tetap di atas area bandara
+    if (Math.abs(grp.position.x) > 140 || Math.abs(grp.position.z) > 140) {
+      grp.position.x = 0;
+      grp.position.z = 0;
+    }
+  });
 
   if (cloudData.length === 0) return null;
 
   return (
-    <Clouds material={THREE.MeshLambertMaterial}>
-      {cloudData.map((c, i) => (
-        <Cloud
-          key={i}
-          position={[c.x, c.y, c.z]}
-          opacity={c.op}
-          speed={0.2}
-          bounds={[25, 15, 25]}
-          color={str.includes("OVC") ? "#7f8c8d" : "#ffffff"}
-        />
-      ))}
-    </Clouds>
+    <group ref={groupRef}>
+      <Clouds material={THREE.MeshLambertMaterial}>
+        {cloudData.map((c, i) => (
+          <Cloud
+            key={i}
+            position={[c.x, c.y, c.z]}
+            opacity={c.opacity}
+            speed={0.15}
+            volume={c.volume}
+            segments={c.segments}
+            bounds={c.bounds}
+            color={c.color}
+          />
+        ))}
+      </Clouds>
+    </group>
   );
 }
 
@@ -718,6 +801,560 @@ function LightningFX({ ltx }: { ltx: string }) {
   );
 }
 
+// TANAH DENGAN TEKSTUR RUMPUT PROSEDURAL SEAMLESS
+function GrassGround() {
+  const { gl } = useThree();
+
+  const { grassMap, grassBump } = useMemo(() => {
+    if (typeof document === "undefined") {
+      return { grassMap: null, grassBump: null };
+    }
+
+    const size = 512;
+
+    // 1. Color Map Rumput Bandara (Seamless / Tileable)
+    const cCanvas = document.createElement("canvas");
+    cCanvas.width = size;
+    cCanvas.height = size;
+    const cCtx = cCanvas.getContext("2d");
+
+    // 2. Bump Map Serat Rumput
+    const bCanvas = document.createElement("canvas");
+    bCanvas.width = size;
+    bCanvas.height = size;
+    const bCtx = bCanvas.getContext("2d");
+
+    if (cCtx && bCtx) {
+      cCtx.fillStyle = "#4d8028";
+      cCtx.fillRect(0, 0, size, size);
+
+      bCtx.fillStyle = "#808080";
+      bCtx.fillRect(0, 0, size, size);
+
+      // Bercak variasi rona rumput organik (digambar wrap-around agar sambungan mulus)
+      const patchColors = [
+        "rgba(96, 150, 52, 0.18)",
+        "rgba(62, 107, 30, 0.18)",
+        "rgba(112, 164, 62, 0.14)",
+        "rgba(75, 122, 38, 0.16)",
+      ];
+
+      for (let i = 0; i < 160; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const r = 18 + Math.random() * 46;
+        const col = patchColors[i % patchColors.length];
+
+        for (const ox of [-size, 0, size]) {
+          for (const oy of [-size, 0, size]) {
+            const cx = x + ox;
+            const cy = y + oy;
+            if (cx + r < 0 || cx - r > size || cy + r < 0 || cy - r > size) {
+              continue;
+            }
+            const grad = cCtx.createRadialGradient(cx, cy, 2, cx, cy, r);
+            grad.addColorStop(0, col);
+            grad.addColorStop(1, "rgba(77, 128, 40, 0)");
+            cCtx.fillStyle = grad;
+            cCtx.beginPath();
+            cCtx.arc(cx, cy, r, 0, Math.PI * 2);
+            cCtx.fill();
+          }
+        }
+      }
+
+      // Helai-helai rumput halus pada Color Map & Bump Map
+      const bladePalette = [
+        "#5d9634",
+        "#457422",
+        "#68a33d",
+        "#3c661d",
+        "#73ad47",
+      ];
+
+      for (let i = 0; i < 9000; i++) {
+        const x = Math.random() * size;
+        const y = Math.random() * size;
+        const dx = (Math.random() - 0.5) * 3.2;
+        const dy = -2.2 - Math.random() * 4.5;
+
+        cCtx.strokeStyle = bladePalette[i % bladePalette.length];
+        cCtx.lineWidth = 1;
+        cCtx.beginPath();
+        cCtx.moveTo(x, y);
+        cCtx.lineTo(x + dx, y + dy);
+        cCtx.stroke();
+
+        bCtx.strokeStyle =
+          i % 2 === 0 ? "rgba(235,235,235,0.4)" : "rgba(45,45,45,0.4)";
+        bCtx.lineWidth = 1;
+        bCtx.beginPath();
+        bCtx.moveTo(x, y);
+        bCtx.lineTo(x + dx, y + dy);
+        bCtx.stroke();
+      }
+    }
+
+    const maxAnisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy());
+
+    const colorTex = new THREE.CanvasTexture(cCanvas);
+    colorTex.colorSpace = THREE.SRGBColorSpace;
+    colorTex.wrapS = THREE.RepeatWrapping;
+    colorTex.wrapT = THREE.RepeatWrapping;
+    colorTex.repeat.set(110, 110);
+    colorTex.anisotropy = maxAnisotropy;
+    colorTex.needsUpdate = true;
+
+    const bumpTex = new THREE.CanvasTexture(bCanvas);
+    bumpTex.wrapS = THREE.RepeatWrapping;
+    bumpTex.wrapT = THREE.RepeatWrapping;
+    bumpTex.repeat.set(110, 110);
+    bumpTex.anisotropy = maxAnisotropy;
+    bumpTex.needsUpdate = true;
+
+    return { grassMap: colorTex, grassBump: bumpTex };
+  }, [gl]);
+
+  return (
+    <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <planeGeometry args={[3000, 3000]} />
+      <meshStandardMaterial
+        map={grassMap}
+        bumpMap={grassBump}
+        bumpScale={0.12}
+        color={grassMap ? "#ffffff" : "#558b2f"}
+        roughness={0.88}
+        metalness={0.02}
+      />
+    </mesh>
+  );
+}
+
+// DANAU ORGANIK DENGAN TEPIAN & RIAK AIR
+function RealisticLake({
+  position,
+  label = "DANAU",
+}: {
+  position: [number, number, number];
+  label?: string;
+}) {
+  const bumpTexRef = useRef<THREE.CanvasTexture | null>(null);
+
+  // Bentuk kurva organik (menggantikan lingkaran kaku)
+  const lakeGeometry = useMemo(() => {
+    const pts = [
+      new THREE.Vector2(0, 11.5),
+      new THREE.Vector2(6.5, 9.5),
+      new THREE.Vector2(10.5, 4.0),
+      new THREE.Vector2(9.0, -3.5),
+      new THREE.Vector2(11.0, -9.0),
+      new THREE.Vector2(4.5, -12.5),
+      new THREE.Vector2(-3.5, -11.0),
+      new THREE.Vector2(-9.5, -6.5),
+      new THREE.Vector2(-8.0, 0.5),
+      new THREE.Vector2(-10.5, 6.5),
+      new THREE.Vector2(-5.5, 10.8),
+    ];
+
+    const shape = new THREE.Shape();
+    shape.moveTo(pts[0].x, pts[0].y);
+    shape.splineThru([...pts.slice(1), pts[0]]);
+
+    return new THREE.ShapeGeometry(shape, 36);
+  }, []);
+
+  // Tekstur riak air prosedural (ringan, tanpa asset eksternal)
+  const rippleTexture = useMemo(() => {
+    if (typeof document === "undefined") return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+
+    ctx.fillStyle = "#808080";
+    ctx.fillRect(0, 0, 128, 128);
+
+    for (let i = 0; i < 90; i++) {
+      const x = Math.random() * 128;
+      const y = Math.random() * 128;
+      const w = 10 + Math.random() * 22;
+      const alpha = 0.12 + Math.random() * 0.2;
+      ctx.strokeStyle =
+        i % 2 === 0
+          ? `rgba(255, 255, 255, ${alpha})`
+          : `rgba(40, 40, 40, ${alpha})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.quadraticCurveTo(x + w * 0.5, y + 2.5, x + w, y);
+      ctx.stroke();
+    }
+
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(0.18, 0.18);
+    bumpTexRef.current = tex;
+    return tex;
+  }, []);
+
+  // Animasi pergerakan riak air perlahan
+  useFrame((_, delta) => {
+    if (bumpTexRef.current) {
+      bumpTexRef.current.offset.x =
+        (bumpTexRef.current.offset.x + delta * 0.03) % 1;
+      bumpTexRef.current.offset.y =
+        (bumpTexRef.current.offset.y + delta * 0.018) % 1;
+    }
+  });
+
+  return (
+    <group position={position}>
+      {/* Lapisan 1: Tepian tanah / tanggul danau */}
+      <mesh
+        geometry={lakeGeometry}
+        position={[0, 0.06, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        scale={[1.12, 1.1, 1]}
+        receiveShadow
+      >
+        <meshStandardMaterial color="#8c7a65" roughness={0.95} />
+      </mesh>
+
+      {/* Lapisan 2: Air dangkal di pinggir + pantulan riak */}
+      <mesh
+        geometry={lakeGeometry}
+        position={[0, 0.11, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        receiveShadow
+      >
+        <meshStandardMaterial
+          color="#2980b9"
+          roughness={0.18}
+          metalness={0.65}
+          bumpMap={rippleTexture}
+          bumpScale={0.15}
+        />
+      </mesh>
+
+      {/* Lapisan 3: Inti air dalam di bagian tengah */}
+      <mesh
+        geometry={lakeGeometry}
+        position={[0, 0.15, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        scale={[0.68, 0.68, 1]}
+      >
+        <meshStandardMaterial
+          color="#164e63"
+          transparent
+          opacity={0.65}
+          roughness={0.12}
+          metalness={0.75}
+          bumpMap={rippleTexture}
+          bumpScale={0.1}
+        />
+      </mesh>
+
+      <Billboard position={[0, 2.5, 0]}>
+        <Text
+          fontSize={1.8}
+          color="white"
+          outlineWidth={0.2}
+          outlineColor="black"
+        >
+          {label}
+        </Text>
+      </Billboard>
+    </group>
+  );
+}
+
+// TAXIWAY, PARALLEL TWY, APRON & PAPI SESUAI PETA AIP WALS
+function TaxiwayAndApronAIP() {
+  const { taxiwayGeo, apronGeo, mainCenterPts, stubPts } = useMemo(() => {
+    // Konversi koordinat grup runway (x, z) ke bidang 2D Shape (x, -z)
+    const pt = (x: number, z: number) => new THREE.Vector2(x, -z);
+
+    // 1. Poligon Utama: TWY A rata di ujung RWY 22 (z = -112.5 / y = 112.5)
+    const outer = new THREE.Shape();
+    outer.moveTo(5.0, 112.5); // Rata persis dengan ujung aspal RWY 22
+    outer.lineTo(18.5, 112.5);
+    // Tikungan luar TWY A menuju Apron (miring sesuai AIP)
+    outer.quadraticCurveTo(22.2, 112.5, 23.5, 108.5);
+    outer.lineTo(33.5, 98.5);
+    outer.lineTo(33.5, 68.0);
+    // Transisi APRON kembali ke Parallel TWY
+    outer.lineTo(23.5, 68.0);
+    outer.quadraticCurveTo(22.0, 68.0, 22.0, 66.5);
+    // Cabang menuju Hangar Apron (di antara Tower & BMKG/MET)
+    outer.lineTo(22.0, 40.5);
+    outer.quadraticCurveTo(22.0, 39.5, 23.0, 39.5);
+    outer.lineTo(33.0, 39.5);
+    outer.lineTo(33.0, 36.5);
+    outer.lineTo(23.0, 36.5);
+    outer.quadraticCurveTo(22.0, 36.5, 22.0, 35.5);
+    // Lanjut Parallel TWY ke tikungan luar TWY B
+    outer.lineTo(22.0, 11.5);
+    outer.quadraticCurveTo(22.0, 8.0, 18.5, 8.0);
+    outer.lineTo(9.5, 8.0);
+    outer.quadraticCurveTo(6.0, 8.0, 5.0, 5.0);
+    outer.lineTo(5.0, 112.5);
+
+    // Pulau rumput di antara Runway dan Parallel TWY
+    const grassHole = new THREE.Path();
+    grassHole.moveTo(6.05, 102.5); // Fillet dalam di belakang angka 22
+    grassHole.lineTo(6.05, 15.2);
+    grassHole.quadraticCurveTo(6.05, 12.4, 8.8, 12.4);
+    grassHole.lineTo(16.2, 12.4);
+    grassHole.quadraticCurveTo(18.0, 12.4, 18.0, 14.2);
+    grassHole.lineTo(18.0, 104.0);
+    grassHole.quadraticCurveTo(18.0, 106.5, 15.5, 106.5);
+    grassHole.lineTo(8.8, 106.5);
+    grassHole.quadraticCurveTo(6.05, 106.5, 6.05, 102.5);
+    outer.holes.push(grassHole);
+
+    // 2. Pelataran Beton APRON
+    const apronShape = new THREE.Shape();
+    apronShape.moveTo(21.5, 101.0);
+    apronShape.lineTo(33.5, 98.5);
+    apronShape.lineTo(33.5, 68.0);
+    apronShape.lineTo(21.5, 68.0);
+    apronShape.closePath();
+
+    // 3. Garis Kuning Taxiway Centerline (masuk dari ujung threshold, tidak menabrak angka 22)
+    const mainCenterPts: THREE.Vector3[] = [];
+    const pushCurve = (
+      target: THREE.Vector3[],
+      p0: [number, number],
+      p1: [number, number],
+      p2: [number, number],
+      steps = 10,
+    ) => {
+      const c = new THREE.QuadraticBezierCurve(pt(...p0), pt(...p1), pt(...p2));
+      c.getPoints(steps).forEach((v) =>
+        target.push(new THREE.Vector3(v.x, 0.09, -v.y)),
+      );
+    };
+
+    pushCurve(mainCenterPts, [0, -103.5], [0, -109.5], [6.5, -109.5], 8);
+    pushCurve(mainCenterPts, [6.5, -109.5], [20, -109.5], [20, -103.5], 10);
+    mainCenterPts.push(new THREE.Vector3(20, 0.09, -14.5));
+    pushCurve(mainCenterPts, [20, -14.5], [20, -10.2], [15, -10.2], 10);
+    pushCurve(mainCenterPts, [15, -10.2], [0, -10.2], [0, -5.5], 8);
+
+    // Garis cabang ke konektor Hangar Apron
+    const stubPts: THREE.Vector3[] = [];
+    pushCurve(stubPts, [20, -41.5], [20, -38], [23.5, -38], 8);
+    stubPts.push(new THREE.Vector3(33, 0.09, -38));
+
+    return {
+      taxiwayGeo: new THREE.ShapeGeometry(outer, 28),
+      apronGeo: new THREE.ShapeGeometry(apronShape, 8),
+      mainCenterPts,
+      stubPts,
+    };
+  }, []);
+
+  return (
+    <group>
+      {/* Aspal Taxiway A, Parallel TWY & Taxiway B */}
+      <mesh
+        geometry={taxiwayGeo}
+        position={[0, 0.06, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        receiveShadow
+      >
+        <meshStandardMaterial color="#37474f" roughness={0.85} />
+      </mesh>
+
+      {/* Pelataran Apron Utama */}
+      <mesh
+        geometry={apronGeo}
+        position={[0, 0.07, 0]}
+        rotation={[-Math.PI / 2, 0, 0]}
+        receiveShadow
+      >
+        <meshStandardMaterial color="#546e7a" roughness={0.78} />
+      </mesh>
+
+      {/* Marka Parkir Pesawat (Stand Lines) di Apron */}
+      {[-92, -83, -74].map((zPos) => (
+        <mesh
+          key={zPos}
+          position={[27.5, 0.085, zPos]}
+          rotation={[-Math.PI / 2, 0, 0]}
+        >
+          <planeGeometry args={[8.5, 0.25]} />
+          <meshBasicMaterial color="#facc15" />
+        </mesh>
+      ))}
+
+      {/* Marka Kuning Centerline Taxiway */}
+      <Line points={mainCenterPts} color="#facc15" lineWidth={2} />
+      <Line points={stubPts} color="#facc15" lineWidth={2} />
+
+      {/* Blast Pad / Stopway Ujung THR RWY 22 */}
+      <mesh position={[0, 0.045, -116.5]} receiveShadow>
+        <boxGeometry args={[12, 0.09, 8]} />
+        <meshStandardMaterial color="#2c3539" roughness={0.9} />
+      </mesh>
+
+      {/* 4 Lampu PAPI di Sisi Tenggara RWY 22 (2 Putih, 2 Merah) */}
+      <group position={[9.2, 0.25, -84]}>
+        {[0, 1.1, 2.2, 3.3].map((dx, idx) => (
+          <mesh key={idx} position={[dx, 0, 0]}>
+            <sphereGeometry args={[0.28, 10, 10]} />
+            <meshBasicMaterial
+              color={idx < 2 ? "#ffffff" : "#ef4444"}
+              toneMapped={false}
+            />
+          </mesh>
+        ))}
+      </group>
+
+      {/* Label Permukaan sesuai AIP: A, B, PARALLEL TWY, APRON */}
+      <Text
+        position={[25.5, 0.12, -109]}
+        rotation={[-Math.PI / 2, 0, -Math.PI / 2]}
+        fontSize={2.4}
+        color="#facc15"
+      >
+        A
+      </Text>
+      <Text
+        position={[24.5, 0.12, -9.5]}
+        rotation={[-Math.PI / 2, 0, -Math.PI / 2]}
+        fontSize={2.4}
+        color="#facc15"
+      >
+        B
+      </Text>
+      <Text
+        position={[28.5, 0.12, -83]}
+        rotation={[-Math.PI / 2, 0, -Math.PI / 2]}
+        fontSize={2.6}
+        color="#e2e8f0"
+      >
+        APRON
+      </Text>
+      <Text
+        position={[15.5, 0.12, -52]}
+        rotation={[-Math.PI / 2, 0, -Math.PI / 2]}
+        fontSize={1.8}
+        color="#cbd5e1"
+      >
+        PARALLEL TWY
+      </Text>
+    </group>
+  );
+}
+
+// BULAN SAAT MALAM (18:00 - 05:59 WITA)
+function NightMoon({
+  position,
+  lowVisibility = false,
+}: {
+  position: [number, number, number];
+  lowVisibility?: boolean;
+}) {
+  // Tekstur permukaan bulan (kawah halus) & halo cahaya tanpa file eksternal
+  const { moonTex, glowTex } = useMemo(() => {
+    if (typeof document === "undefined") {
+      return { moonTex: null, glowTex: null };
+    }
+
+    // 1. Tekstur permukaan bulan
+    const mCanvas = document.createElement("canvas");
+    mCanvas.width = 256;
+    mCanvas.height = 256;
+    const mCtx = mCanvas.getContext("2d");
+    if (mCtx) {
+      const baseGrad = mCtx.createRadialGradient(110, 100, 20, 128, 128, 128);
+      baseGrad.addColorStop(0, "#fffdf5");
+      baseGrad.addColorStop(0.7, "#e2e8f0");
+      baseGrad.addColorStop(1, "#cbd5e1");
+      mCtx.fillStyle = baseGrad;
+      mCtx.fillRect(0, 0, 256, 256);
+
+      // Bercak maria / kawah bulan
+      const craters = [
+        { x: 90, y: 85, r: 34, a: 0.14 },
+        { x: 155, y: 110, r: 42, a: 0.12 },
+        { x: 120, y: 160, r: 28, a: 0.13 },
+        { x: 70, y: 150, r: 20, a: 0.1 },
+        { x: 175, y: 65, r: 18, a: 0.1 },
+        { x: 140, y: 195, r: 15, a: 0.09 },
+      ];
+      for (const c of craters) {
+        const cg = mCtx.createRadialGradient(c.x, c.y, 2, c.x, c.y, c.r);
+        cg.addColorStop(0, `rgba(100, 116, 139, ${c.a})`);
+        cg.addColorStop(1, "rgba(100, 116, 139, 0)");
+        mCtx.fillStyle = cg;
+        mCtx.beginPath();
+        mCtx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+        mCtx.fill();
+      }
+    }
+
+    // 2. Tekstur halo pendaran cahaya bulan
+    const gCanvas = document.createElement("canvas");
+    gCanvas.width = 256;
+    gCanvas.height = 256;
+    const gCtx = gCanvas.getContext("2d");
+    if (gCtx) {
+      const glow = gCtx.createRadialGradient(128, 128, 16, 128, 128, 128);
+      glow.addColorStop(0.0, "rgba(224, 242, 254, 0.85)");
+      glow.addColorStop(0.28, "rgba(186, 230, 253, 0.32)");
+      glow.addColorStop(0.65, "rgba(147, 197, 253, 0.08)");
+      glow.addColorStop(1.0, "rgba(147, 197, 253, 0.0)");
+      gCtx.fillStyle = glow;
+      gCtx.fillRect(0, 0, 256, 256);
+    }
+
+    return {
+      moonTex: new THREE.CanvasTexture(mCanvas),
+      glowTex: new THREE.CanvasTexture(gCanvas),
+    };
+  }, []);
+
+  // Redupkan sedikit jika visibilitas bandara sedang berkabut tebal (< 3000 m)
+  const opacityScale = lowVisibility ? 0.35 : 1;
+
+  return (
+    <group position={position}>
+      {/* Bola Bulan */}
+      <mesh>
+        <sphereGeometry args={[16, 32, 32]} />
+        <meshBasicMaterial
+          map={moonTex}
+          color="#f8fafc"
+          fog={false}
+          toneMapped={false}
+          transparent
+          opacity={0.95 * opacityScale}
+        />
+      </mesh>
+
+      {/* Halo Cahaya Bulan (selalu menghadap kamera) */}
+      <Billboard>
+        <mesh>
+          <planeGeometry args={[95, 95]} />
+          <meshBasicMaterial
+            map={glowTex}
+            transparent
+            opacity={0.75 * opacityScale}
+            depthWrite={false}
+            fog={false}
+            toneMapped={false}
+            blending={THREE.AdditiveBlending}
+          />
+        </mesh>
+      </Billboard>
+    </group>
+  );
+}
+
 export default function Scene3D({
   awosData,
   resetCameraTrigger,
@@ -733,6 +1370,15 @@ export default function Scene3D({
   else if (isMorning) sunPos = [150, 20, 150];
   else if (isAfternoon) sunPos = [-150, 20, -150];
 
+  // Posisi dinamis bulan sepanjang malam (18:00 Timur -> 00:00 Atas -> 06:00 Barat)
+  const nightProgress = hour >= 18 ? (hour - 18) / 12 : (hour + 6) / 12;
+  const moonAngle = nightProgress * Math.PI;
+  const moonPos: [number, number, number] = [
+    Math.cos(moonAngle) * 380,
+    Math.max(75, Math.sin(moonAngle) * 260),
+    -220,
+  ];
+
   const minVis = Math.min(
     toFiniteNum(awosData?.site04?.vis) ?? 10000,
     toFiniteNum(awosData?.site22?.vis) ?? 10000,
@@ -743,6 +1389,15 @@ export default function Scene3D({
 
   const ltxData =
     awosData?.mid?.ltx ?? awosData?.site04?.ltx ?? awosData?.site22?.ltx ?? "";
+
+  const skyString = awosData?.site04?.sky || awosData?.site22?.sky || "FEW";
+  const refWind = sampleWind(
+    0,
+    0,
+    awosData?.site04,
+    awosData?.mid,
+    awosData?.site22,
+  );
 
   return (
     <div className="absolute inset-0 z-0">
@@ -761,6 +1416,9 @@ export default function Scene3D({
           turbidity={minVis < 3000 ? 15 : 2}
           rayleigh={isNight ? 0.1 : 2}
         />
+        {isNight && (
+          <NightMoon position={moonPos} lowVisibility={minVis < 3000} />
+        )}
         <fogExp2
           attach="fog"
           args={[
@@ -769,11 +1427,15 @@ export default function Scene3D({
           ]}
         />
 
-        <ambientLight intensity={0.8} />
+        <ambientLight intensity={isNight ? 0.45 : 0.8} />
         <directionalLight
-          position={isNight ? [-50, 60, -50] : sunPos}
-          intensity={isNight ? 0.4 : isAfternoon || isMorning ? 0.8 : 1.2}
-          color={isNight ? "#b0c4de" : "#ffffff"}
+          position={
+            isNight
+              ? [moonPos[0] * 0.35, moonPos[1] * 0.45, moonPos[2] * 0.35]
+              : sunPos
+          }
+          intensity={isNight ? 0.55 : isAfternoon || isMorning ? 0.8 : 1.2}
+          color={isNight ? "#bfdbfe" : "#ffffff"}
           castShadow
           shadow-mapSize-width={1024}
           shadow-mapSize-height={1024}
@@ -784,14 +1446,16 @@ export default function Scene3D({
           mid={awosData?.mid}
           site22={awosData?.site22}
         />
-        <RealisticClouds skyString={awosData?.site04?.sky ?? "FEW"} />
+        <RealisticClouds
+          skyString={skyString}
+          isNight={isNight}
+          windDirDeg={refWind.dir}
+          windSpeedKt={refWind.speed}
+        />
         <LightningFX ltx={ltxData} />
 
-        {/* TANAH */}
-        <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-          <planeGeometry args={[3000, 3000]} />
-          <meshStandardMaterial color="#558b2f" roughness={0.8} />
-        </mesh>
+        {/* TANAH BERTEKSTUR RUMPUT */}
+        <GrassGround />
 
         <group rotation={[0, RUNWAY_ROTATION_Y, 0]}>
           {/* GUNUNG 300m di NW */}
@@ -816,7 +1480,7 @@ export default function Scene3D({
             <meshStandardMaterial color="#212121" />
           </mesh>
           <mesh position={[0, 0.11, 0]} rotation={[-Math.PI / 2, 0, 0]}>
-            <planeGeometry args={[0.5, 205]} />
+            <planeGeometry args={[0.5, 182]} />
             <meshBasicMaterial color="#ffffff" />
           </mesh>
           <Text
@@ -870,19 +1534,8 @@ export default function Scene3D({
             label="AWOS 04"
           />
 
-          {/* TAXIWAY */}
-          <mesh position={[12, 0.04, -10]} receiveShadow>
-            <boxGeometry args={[12, 0.08, 6]} />
-            <meshStandardMaterial color="#37474f" />
-          </mesh>
-          <mesh position={[12, 0.04, -105]} receiveShadow>
-            <boxGeometry args={[12, 0.08, 6]} />
-            <meshStandardMaterial color="#37474f" />
-          </mesh>
-          <mesh position={[24, 0.04, -57.5]} receiveShadow>
-            <boxGeometry args={[12, 0.08, 100]} />
-            <meshStandardMaterial color="#455a64" />
-          </mesh>
+          {/* TAXIWAY & APRON SESUAI AIP */}
+          <TaxiwayAndApronAIP />
 
           {/* CUSTOM GLB MODELS */}
           <Suspense fallback={null}>
@@ -915,7 +1568,7 @@ export default function Scene3D({
             />
             <BuildingModel
               url="/pertamina_apt_pranoto.glb"
-              position={[48, 0.1, 15]}
+              position={[48, 0.1, 17]}
               scale={0.3}
               rotationZDeg={90}
               label="PERTAMINA"
@@ -925,7 +1578,7 @@ export default function Scene3D({
             />
             <BuildingModel
               url="/fire_station_apt_pranoto.glb"
-              position={[32, 0.1, 15]}
+              position={[32, 0.1, 17]}
               scale={0.3}
               rotationZDeg={-90}
               label="FIRE STATION"
@@ -935,26 +1588,7 @@ export default function Scene3D({
           </Suspense>
 
           {/* DANAU */}
-          <group position={[45, 0.1, -5]}>
-            <mesh rotation={[-Math.PI / 2, 0, 0]}>
-              <circleGeometry args={[10, 25]} />
-              <meshStandardMaterial
-                color="#3498db"
-                roughness={0.1}
-                metalness={0.8}
-              />
-            </mesh>
-            <Billboard position={[0, 2, 0]}>
-              <Text
-                fontSize={1.8}
-                color="white"
-                outlineWidth={0.2}
-                outlineColor="black"
-              >
-                LAKE
-              </Text>
-            </Billboard>
-          </group>
+          <RealisticLake position={[45, 0, -5]} label="LAKE" />
         </group>
       </Canvas>
     </div>
