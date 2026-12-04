@@ -1,107 +1,113 @@
-// lib/aviationConfig.ts
-
-export type SensorKey = "site04" | "middle" | "site22";
-export type TrendInterval = 1 | 5 | 10 | 30 | 60;
 export type SafetyLevel = "AMAN" | "WASPADA" | "SIAGA" | "AWAS";
+export type SensorKey = "site04" | "middle" | "site22";
+export type TrendInterval = 5 | 10 | 15 | 30 | 60;
 export type WindShearLevel = "NORMAL" | "POTENSI" | "INDIKASI KUAT";
-export type RunwayDecisionFactor =
-  | "PREFERENTIAL"
-  | "WIND"
-  | "VISIBILITY_OVERRIDE"
-  | "BELOW_MINIMA";
+export type AircraftCategoryType =
+  | "jet"
+  | "military"
+  | "turboprop"
+  | "light"
+  | "heli";
+
+export const WALS_CONFIG = {
+  icao: "WALS",
+  station: "Stasiun Meteorologi Kelas II APT Pranoto",
+  name: "Bandara APT Pranoto Samarinda",
+  elevationFt: 73,
+  rwy04Heading: 44.4,
+  rwy22Heading: 224.4,
+  rnpMinimaVisM: {
+    rwy04: 2800,
+    rwy22: 3900,
+  },
+} as const;
+
+export const TREND_INTERVALS: { value: TrendInterval; label: string }[] = [
+  { value: 5, label: "5 Mnt" },
+  { value: 10, label: "10 Mnt" },
+  { value: 15, label: "15 Mnt" },
+  { value: 30, label: "30 Mnt" },
+  { value: 60, label: "1 Jam" },
+];
+
+export const STATUS_DESCRIPTIONS: Record<
+  SafetyLevel,
+  { impact: string; advisory: string }
+> = {
+  AMAN: {
+    impact:
+      "Parameter angin permukaan, visibilitas, dan kestabilan arah angin berada dalam batas operasi normal.",
+    advisory:
+      "Operasi take-off, landing, dan pergerakan di apron dapat berlangsung normal sesuai prosedur standar ATC.",
+  },
+  WASPADA: {
+    impact:
+      "Mulai terdapat peningkatan komponen angin (crosswind/tailwind/gust), penurunan jarak pandang, atau pergeseran arah angin permukaan.",
+    advisory:
+      "Pantau tren perubahan parameter tiap 5–10 menit dan siapkan pembaruan informasi cuaca bagi pilot serta ATC.",
+  },
+  SIAGA: {
+    impact:
+      "Cuaca signifikan terdeteksi (angin kencang/gusty, visibilitas rendah, aktivitas petir/TS, potensi wind shear, atau pergeseran arah angin ekstrem).",
+    advisory:
+      "Koordinasikan segera dengan ATC/unit operasional terkait kemungkinan perubahan RWY IN USE, holding, atau penundaan sementara.",
+  },
+  AWAS: {
+    impact:
+      "Risiko operasional tinggi akibat angin ekstrem, visibilitas di bawah batas aman, atau indikasi kuat surface wind shear di sepanjang landasan.",
+    advisory:
+      "Evaluasi penerbitan SPECI/Wind Shear Warning segera dan rekomendasikan penundaan take-off/landing hingga kondisi membaik.",
+  },
+};
 
 export interface AwosRawRow {
-  id: number;
+  id?: number;
   received_at: string;
-  site04_wd?: number | string | null;
-  site04_ws?: number | string | null;
-  site04_wgd?: number | string | null;
-  site04_wgs?: number | string | null;
-  site04_temp?: number | string | null;
-  site04_dewp?: number | string | null;
-  site04_rh?: number | string | null;
-  site04_qnh?: number | string | null;
-  site04_da?: number | string | null;
-  site04_rain?: number | string | null;
-  site04_vis?: number | string | null;
-  site04_rvr?: number | string | null;
-  site04_sky?: string | null;
-  site04_pw?: string | null;
-  site04_ltx?: string | null;
-
-  middle_wd?: number | string | null;
-  middle_ws?: number | string | null;
-  middle_wgd?: number | string | null;
-  middle_wgs?: number | string | null;
-  middle_temp?: number | string | null;
-  middle_dewp?: number | string | null;
-  middle_rh?: number | string | null;
-  middle_qnh?: number | string | null;
-  middle_da?: number | string | null;
-  middle_rain?: number | string | null;
-  middle_sol?: number | string | null;
-  middle_ltx?: string | null;
-
-  site22_wd?: number | string | null;
-  site22_ws?: number | string | null;
-  site22_wgd?: number | string | null;
-  site22_wgs?: number | string | null;
-  site22_temp?: number | string | null;
-  site22_dewp?: number | string | null;
-  site22_rh?: number | string | null;
-  site22_qnh?: number | string | null;
-  site22_da?: number | string | null;
-  site22_rain?: number | string | null;
-  site22_vis?: number | string | null;
-  site22_rvr?: number | string | null;
-  site22_sky?: string | null;
-  site22_pw?: string | null;
-  site22_ltx?: string | null;
+  [key: string]: unknown;
 }
 
 export interface SensorReading {
   wd: number | null;
   ws: number | null;
-  wgd: number | null;
   wgs: number | null;
   temp: number | null;
   dewp: number | null;
   rh: number | null;
   qnh: number | null;
   da: number | null;
-  rain: number | null;
   vis: number | null;
-  rvr: number | null;
-  sky: string;
+  rvr: string | number | null;
+  rain: number | null;
   pw: string;
+  sky: string;
   ltx: string;
 }
 
-export interface RunwayWindResult {
+export interface RunwayWindComponent {
   runway: "04" | "22";
   heading: number;
   windDir: number | null;
   windSpeed: number | null;
   gustSpeed: number | null;
   headwind: number; // positif = headwind, negatif = tailwind
-  tailwind: number; // >= 0
-  crosswind: number; // magnitudo >= 0
-  crosswindSide: "Kanan" | "Kiri" | "Lurus";
-  gustCrosswind: number;
+  tailwind: number; // magnitudo positif jika tailwind, selain itu 0
+  crosswind: number; // magnitudo positif
+  crosswindSide: "Kiri" | "Kanan" | "Sejajar";
 }
 
 export interface RunwayRecommendation {
   recommended: "04" | "22";
   isCalm: boolean;
-  decisionFactor: RunwayDecisionFactor;
+  decisionFactor:
+    | "PREFERENTIAL"
+    | "WIND"
+    | "VISIBILITY_OVERRIDE"
+    | "BELOW_MINIMA";
   reason: string;
   note?: string;
   warnings: string[];
-  windShift10m: number;
-  isWindUnstable: boolean;
-  minVisibility: number | null;
-  rwy04: RunwayWindResult;
-  rwy22: RunwayWindResult;
+  rwy04: RunwayWindComponent;
+  rwy22: RunwayWindComponent;
 }
 
 export interface WindShearResult {
@@ -119,27 +125,34 @@ export interface WindShearResult {
   };
 }
 
-export interface AircraftThreshold {
+export interface ThresholdTier {
+  xw: number;
+  tw: number;
+  gust: number;
+  vis: number;
+}
+
+export interface AircraftThresholdConfig {
   id: string;
+  type: AircraftCategoryType;
   name: string;
   subtitle: string;
-  type: "jet" | "military" | "turboprop" | "light" | "heli";
-  waspada: {
-    xw: number;
-    tw: number;
-    gust: number;
-    vis: number;
-    dirShift5m?: number;
+  waspada: ThresholdTier;
+  siaga: ThresholdTier;
+  awas: ThresholdTier;
+  heliDirShift5m?: {
+    waspadaDeg: number;
+    siagaDeg: number;
+    minWindKt: number;
+    strongWindKt: number;
   };
-  siaga: { xw: number; tw: number; gust: number; vis: number };
-  awas: { xw: number; tw: number; gust: number; vis: number };
 }
 
 export interface AircraftEvaluation {
   id: string;
+  type: AircraftCategoryType;
   name: string;
   subtitle: string;
-  type: AircraftThreshold["type"];
   status: SafetyLevel;
   reasons: string[];
   impact: string;
@@ -152,118 +165,63 @@ export interface StatusHistoryItem {
   aircraftName: string;
   from: SafetyLevel;
   to: SafetyLevel;
-  timestamp: string;
-  timeLabel: string;
   reason: string;
+  timeLabel: string;
 }
 
-// === KONFIGURASI RESMI AIP WALS (AIRAC AMDT 170) ===
-export const WALS_CONFIG = {
-  icao: "WALS",
-  name: "Bandar Udara APT Pranoto Samarinda",
-  station: "Stasiun Meteorologi Kelas II APT Pranoto",
-  elevationFt: 73,
-  runwayDimension: "2.250 × 45 m (Asphalt)",
-  rwy04Heading: 44.4,
-  rwy22Heading: 224.4,
-  lightWindThresholdKt: 5,
-  preferentialRunway: "04" as const,
-  windShiftAlertDeg: 60,
-  rnpMinimaVis: {
-    rwy04LnavVnav: 2800,
-    rwy04Lnav: 3500,
-    rwy22Lnav: 3900,
-    circlingAB: 4400,
-    circlingCD: 5000,
-  },
-};
-
-export const TREND_INTERVALS: { value: TrendInterval; label: string }[] = [
-  { value: 1, label: "1 Menit" },
-  { value: 5, label: "5 Menit" },
-  { value: 10, label: "10 Menit" },
-  { value: 30, label: "30 Menit" },
-  { value: 60, label: "1 Jam" },
-];
-
-// === AMBANG BATAS 5 KATEGORI PESAWAT (BISA DISESUAIKAN DENGAN SOP LOKAL) ===
-export const AIRCRAFT_THRESHOLDS: AircraftThreshold[] = [
+export const AIRCRAFT_THRESHOLDS: AircraftThresholdConfig[] = [
   {
     id: "airbus-boeing",
+    type: "jet",
     name: "Airbus / Boeing",
     subtitle: "Jet Komersial (A320 / B737)",
-    type: "jet",
-    waspada: { xw: 15, tw: 5, gust: 20, vis: 4000 },
-    siaga: { xw: 22, tw: 8, gust: 28, vis: 3000 },
-    awas: { xw: 30, tw: 10, gust: 35, vis: 2000 },
+    waspada: { xw: 15, tw: 6, gust: 20, vis: 4000 },
+    siaga: { xw: 20, tw: 8, gust: 28, vis: 2800 },
+    awas: { xw: 25, tw: 10, gust: 35, vis: 1500 },
   },
   {
     id: "hercules",
+    type: "military",
     name: "Hercules",
     subtitle: "Militer Turboprop (C-130)",
-    type: "military",
-    waspada: { xw: 15, tw: 5, gust: 20, vis: 4000 },
-    siaga: { xw: 20, tw: 8, gust: 25, vis: 3000 },
-    awas: { xw: 28, tw: 10, gust: 32, vis: 2000 },
+    waspada: { xw: 15, tw: 6, gust: 22, vis: 4000 },
+    siaga: { xw: 22, tw: 8, gust: 30, vis: 2500 },
+    awas: { xw: 28, tw: 10, gust: 38, vis: 1500 },
   },
   {
     id: "atr",
+    type: "turboprop",
     name: "ATR",
     subtitle: "Regional Turboprop (ATR 72)",
-    type: "turboprop",
     waspada: { xw: 12, tw: 5, gust: 18, vis: 4000 },
-    siaga: { xw: 18, tw: 8, gust: 25, vis: 3000 },
-    awas: { xw: 25, tw: 10, gust: 30, vis: 2000 },
+    siaga: { xw: 18, tw: 8, gust: 25, vis: 2800 },
+    awas: { xw: 22, tw: 10, gust: 32, vis: 1500 },
   },
   {
     id: "cessna",
+    type: "light",
     name: "Cessna",
     subtitle: "Light Prop (C208B / C172)",
-    type: "light",
     waspada: { xw: 8, tw: 4, gust: 14, vis: 5000 },
-    siaga: { xw: 12, tw: 7, gust: 18, vis: 3500 },
-    awas: { xw: 15, tw: 10, gust: 22, vis: 2800 },
+    siaga: { xw: 12, tw: 6, gust: 20, vis: 3000 },
+    awas: { xw: 15, tw: 8, gust: 25, vis: 1500 },
   },
   {
     id: "helikopter",
+    type: "heli",
     name: "Helikopter",
     subtitle: "Rotorcraft (AW139 / Bell)",
-    type: "heli",
-    waspada: { xw: 15, tw: 15, gust: 15, vis: 5000, dirShift5m: 45 },
-    siaga: { xw: 22, tw: 22, gust: 22, vis: 3500 },
-    awas: { xw: 30, tw: 30, gust: 30, vis: 2500 },
+    waspada: { xw: 999, tw: 999, gust: 15, vis: 3000 },
+    siaga: { xw: 999, tw: 999, gust: 22, vis: 1500 },
+    awas: { xw: 999, tw: 999, gust: 30, vis: 800 },
+    heliDirShift5m: {
+      waspadaDeg: 45,
+      siagaDeg: 90,
+      minWindKt: 5,
+      strongWindKt: 10,
+    },
   },
 ];
-
-export const STATUS_DESCRIPTIONS: Record<
-  SafetyLevel,
-  { impact: string; advisory: string }
-> = {
-  AMAN: {
-    impact:
-      "Kondisi cuaca permukaan stabil dan berada di bawah ambang batas operasional pesawat.",
-    advisory:
-      "Operasi take-off dan landing dapat berlangsung normal sesuai prosedur standar ATC.",
-  },
-  WASPADA: {
-    impact:
-      "Mulai terdeteksi peningkatan angin/crosswind, perubahan arah angin, atau penurunan jarak pandang.",
-    advisory:
-      "Pilot dan ATC meningkatkan kewaspadaan. Forecaster memantau tren AWOS secara berkala.",
-  },
-  SIAGA: {
-    impact:
-      "Perubahan cuaca signifikan berpotensi memengaruhi stabilitas pendekatan (approach) dan fase take-off/landing.",
-    advisory:
-      "Pertimbangkan penyesuaian RWY IN USE, lakukan stabilised approach monitoring, dan siapkan penerbitan SPECI.",
-  },
-  AWAS: {
-    impact:
-      "Cuaca permukaan berpotensi membahayakan keselamatan penerbangan (crosswind/tailwind tinggi, visibilitas di bawah minima, atau indikasi wind shear kuat).",
-    advisory:
-      "Pertimbangkan penundaan take-off/landing atau holding sementara. ATC menyampaikan pembaruan cuaca secara real-time kepada pilot.",
-  },
-};
 
 const LEVEL_RANK: Record<SafetyLevel, number> = {
   AMAN: 0,
@@ -272,37 +230,49 @@ const LEVEL_RANK: Record<SafetyLevel, number> = {
   AWAS: 3,
 };
 
-// === HELPERS NUMERIK & SUDUT ===
-export function toNum(val: number | string | null | undefined): number | null {
-  if (val === null || val === undefined || val === "" || val === "-")
-    return null;
-  const n = Number(val);
-  return Number.isFinite(n) ? n : null;
-}
-
 export function round1(val: number): number {
   return Math.round(val * 10) / 10;
 }
 
 export function angleDiffDeg(a: number, b: number): number {
-  const diff = Math.abs(((((b - a) % 360) + 540) % 360) - 180);
-  return round1(diff);
+  const diff = Math.abs(((a - b + 540) % 360) - 180);
+  return Math.round(diff);
 }
 
 export function getCompassLabel(deg: number | null): string {
-  if (deg === null) return "-";
+  if (deg === null || Number.isNaN(deg)) return "-";
   const dirs = [
-    "UTARA",
-    "TIMUR LAUT",
-    "TIMUR",
-    "TENGGARA",
-    "SELATAN",
-    "BARAT DAYA",
-    "BARAT",
-    "BARAT LAUT",
+    "Utara",
+    "Utara Timur Laut",
+    "Timur Laut",
+    "Timur Timur Laut",
+    "Timur",
+    "Timur Tenggara",
+    "Tenggara",
+    "Selatan Tenggara",
+    "Selatan",
+    "Selatan Barat Daya",
+    "Barat Daya",
+    "Barat Barat Daya",
+    "Barat",
+    "Barat Barat Laut",
+    "Barat Laut",
+    "Utara Barat Laut",
   ];
-  const idx = Math.round((((deg % 360) + 360) % 360) / 45) % 8;
+  const idx = Math.round((((deg % 360) + 360) % 360) / 22.5) % 16;
   return dirs[idx];
+}
+
+function toNum(val: unknown): number | null {
+  if (val === null || val === undefined || val === "") return null;
+  const n = Number(val);
+  return Number.isFinite(n) ? n : null;
+}
+
+function toStr(val: unknown, fallback = "-"): string {
+  if (val === null || val === undefined) return fallback;
+  const s = String(val).trim();
+  return s.length > 0 ? s : fallback;
 }
 
 export function extractSensor(
@@ -313,89 +283,77 @@ export function extractSensor(
     return {
       wd: null,
       ws: null,
-      wgd: null,
       wgs: null,
       temp: null,
       dewp: null,
       rh: null,
       qnh: null,
       da: null,
-      rain: null,
       vis: null,
       rvr: null,
-      sky: "-",
+      rain: null,
       pw: "-",
-      ltx: "",
+      sky: "-",
+      ltx: "-",
     };
   }
 
-  if (sensor === "site04") {
-    return {
-      wd: toNum(row.site04_wd),
-      ws: toNum(row.site04_ws),
-      wgd: toNum(row.site04_wgd),
-      wgs: toNum(row.site04_wgs),
-      temp: toNum(row.site04_temp),
-      dewp: toNum(row.site04_dewp),
-      rh: toNum(row.site04_rh),
-      qnh: toNum(row.site04_qnh),
-      da: toNum(row.site04_da),
-      rain: toNum(row.site04_rain),
-      vis: toNum(row.site04_vis),
-      rvr: toNum(row.site04_rvr),
-      sky: row.site04_sky || "-",
-      pw: row.site04_pw || "-",
-      ltx: row.site04_ltx || "",
-    };
-  }
-
-  if (sensor === "site22") {
-    return {
-      wd: toNum(row.site22_wd),
-      ws: toNum(row.site22_ws),
-      wgd: toNum(row.site22_wgd),
-      wgs: toNum(row.site22_wgs),
-      temp: toNum(row.site22_temp),
-      dewp: toNum(row.site22_dewp),
-      rh: toNum(row.site22_rh),
-      qnh: toNum(row.site22_qnh),
-      da: toNum(row.site22_da),
-      rain: toNum(row.site22_rain),
-      vis: toNum(row.site22_vis),
-      rvr: toNum(row.site22_rvr),
-      sky: row.site22_sky || "-",
-      pw: row.site22_pw || "-",
-      ltx: row.site22_ltx || "",
-    };
-  }
-
-  // middle tidak punya vis/rvr/sky/pw, fallback ke site04/site22 untuk tampilan cuaca
+  const p = sensor; // "site04" | "middle" | "site22"
   return {
-    wd: toNum(row.middle_wd),
-    ws: toNum(row.middle_ws),
-    wgd: toNum(row.middle_wgd),
-    wgs: toNum(row.middle_wgs),
-    temp: toNum(row.middle_temp),
-    dewp: toNum(row.middle_dewp),
-    rh: toNum(row.middle_rh),
-    qnh: toNum(row.middle_qnh),
-    da: toNum(row.middle_da),
-    rain: toNum(row.middle_rain),
-    vis: toNum(row.site04_vis) ?? toNum(row.site22_vis),
-    rvr: toNum(row.site04_rvr) ?? toNum(row.site22_rvr),
-    sky: row.site04_sky || row.site22_sky || "-",
-    pw: row.site04_pw || row.site22_pw || "-",
-    ltx: row.middle_ltx || row.site04_ltx || row.site22_ltx || "",
+    wd: toNum(row[`${p}_wd`]),
+    ws: toNum(row[`${p}_ws`]),
+    wgs: toNum(row[`${p}_wgs`]),
+    temp: toNum(row[`${p}_temp`]),
+    dewp: toNum(row[`${p}_dewp`]),
+    rh: toNum(row[`${p}_rh`]),
+    qnh: toNum(row[`${p}_qnh`]),
+    da: toNum(row[`${p}_da`]),
+    vis: toNum(row[`${p}_vis`]),
+    rvr:
+      row[`${p}_rvr`] !== undefined && row[`${p}_rvr`] !== null
+        ? (row[`${p}_rvr`] as string | number)
+        : null,
+    rain: toNum(row[`${p}_rain`]),
+    pw: sensor === "middle" ? "-" : toStr(row[`${p}_pw`], "-"),
+    sky: toStr(row[`${p}_sky`], "-"),
+    ltx: sensor === "middle" ? toStr(row["middle_ltx"], "-") : "-",
   };
 }
 
-// === PERHITUNGAN RWY IN USE (ANGIN + STABILITAS 10 MNT + VISIBILITY MINIMA) ===
+export function findHistoricalRow(
+  rows: AwosRawRow[],
+  minutesAgo: number,
+): AwosRawRow | undefined {
+  if (!rows || rows.length === 0) return undefined;
+  const latestMs = new Date(rows[0].received_at).getTime();
+  if (Number.isNaN(latestMs)) return undefined;
+
+  const targetMs = latestMs - minutesAgo * 60 * 1000;
+  let closest: AwosRawRow | undefined;
+  let minDiff = Infinity;
+
+  for (const r of rows) {
+    const ms = new Date(r.received_at).getTime();
+    if (Number.isNaN(ms)) continue;
+    const diff = Math.abs(ms - targetMs);
+    if (diff < minDiff) {
+      minDiff = diff;
+      closest = r;
+    }
+  }
+
+  // Toleransi maks 3 menit dari target waktu agar tidak mengambil data terlalu jauh
+  return minDiff <= Math.max(3, minutesAgo * 0.4) * 60 * 1000
+    ? closest
+    : undefined;
+}
+
 export function calculateRunwayWind(
   runway: "04" | "22",
   windDir: number | null,
   windSpeed: number | null,
   gustSpeed: number | null,
-): RunwayWindResult {
+): RunwayWindComponent {
   const heading =
     runway === "04" ? WALS_CONFIG.rwy04Heading : WALS_CONFIG.rwy22Heading;
 
@@ -409,20 +367,24 @@ export function calculateRunwayWind(
       headwind: 0,
       tailwind: 0,
       crosswind: 0,
-      crosswindSide: "Lurus",
-      gustCrosswind: 0,
+      crosswindSide: "Sejajar",
     };
   }
 
-  const rad = ((windDir - heading) * Math.PI) / 180;
-  const hw = windSpeed * Math.cos(rad);
-  const xwSigned = windSpeed * Math.sin(rad);
-  const gSpeed = gustSpeed ?? windSpeed;
-  const gXw = Math.abs(gSpeed * Math.sin(rad));
+  const relDeg = ((windDir - heading + 540) % 360) - 180;
+  const relRad = (relDeg * Math.PI) / 180;
 
-  let crosswindSide: "Kanan" | "Kiri" | "Lurus" = "Lurus";
-  if (xwSigned > 0.2) crosswindSide = "Kanan";
-  else if (xwSigned < -0.2) crosswindSide = "Kiri";
+  const hwRaw = windSpeed * Math.cos(relRad);
+  const xwRaw = windSpeed * Math.sin(relRad);
+
+  const headwind = round1(hwRaw);
+  const tailwind = headwind < 0 ? round1(Math.abs(headwind)) : 0;
+  const crosswind = round1(Math.abs(xwRaw));
+
+  let crosswindSide: "Kiri" | "Kanan" | "Sejajar" = "Sejajar";
+  if (crosswind >= 0.5) {
+    crosswindSide = xwRaw > 0 ? "Kanan" : "Kiri";
+  }
 
   return {
     runway,
@@ -430,218 +392,175 @@ export function calculateRunwayWind(
     windDir,
     windSpeed,
     gustSpeed,
-    headwind: round1(hw),
-    tailwind: hw < 0 ? round1(Math.abs(hw)) : 0,
-    crosswind: round1(Math.abs(xwSigned)),
+    headwind,
+    tailwind,
+    crosswind,
     crosswindSide,
-    gustCrosswind: round1(gXw),
   };
 }
 
-/** Rata-rata vektor angin (u, v) untuk mencegah flip-flop rekomendasi RWY */
-function averageVectorWind(
-  samples: Array<{ wd: number | null; ws: number | null }>,
+function vectorAverageWind(
+  samples: { wd: number | null; ws: number | null }[],
 ): { wd: number | null; ws: number | null } {
-  let sumU = 0;
-  let sumV = 0;
+  let uSum = 0;
+  let vSum = 0;
   let count = 0;
 
   for (const s of samples) {
     if (s.wd === null || s.ws === null) continue;
     const rad = (s.wd * Math.PI) / 180;
-    sumU += s.ws * Math.sin(rad);
-    sumV += s.ws * Math.cos(rad);
+    uSum += s.ws * Math.sin(rad);
+    vSum += s.ws * Math.cos(rad);
     count++;
   }
 
   if (count === 0) return { wd: null, ws: null };
 
-  const meanU = sumU / count;
-  const meanV = sumV / count;
-  const meanWs = Math.sqrt(meanU * meanU + meanV * meanV);
-  const meanWd = ((Math.atan2(meanU, meanV) * 180) / Math.PI + 360) % 360;
+  const uAvg = uSum / count;
+  const vAvg = vSum / count;
+  const ws = round1(Math.hypot(uAvg, vAvg));
+  let wd = Math.round((Math.atan2(uAvg, vAvg) * 180) / Math.PI);
+  if (wd < 0) wd += 360;
+  if (wd === 0 && ws > 0) wd = 360;
 
-  return { wd: round1(meanWd), ws: round1(meanWs) };
+  return { wd, ws };
 }
 
-/**
- * Menerima 1 baris terbaru (AwosRawRow) atau array historis descending (AwosRawRow[]).
- * Jika diberikan array `rows`, sistem otomatis menghitung stabilitas arah angin 10 menit
- * untuk mencegah flip-flop serta menerapkan override visibility minima RNP WALS.
- */
 export function getRunwayRecommendation(
-  input?: AwosRawRow | AwosRawRow[],
+  rowsOrRow?: AwosRawRow[] | AwosRawRow,
 ): RunwayRecommendation {
-  const rowsDesc = Array.isArray(input) ? input : input ? [input] : [];
-  const latestRow = rowsDesc[0];
+  const rows = Array.isArray(rowsOrRow)
+    ? rowsOrRow
+    : rowsOrRow
+      ? [rowsOrRow]
+      : [];
+  const latestRow = rows[0];
 
   const s04 = extractSensor(latestRow, "site04");
   const sMid = extractSensor(latestRow, "middle");
   const s22 = extractSensor(latestRow, "site22");
 
-  // Komponen angin aktual (untuk ditampilkan di kartu RWY 04 & RWY 22)
-  const rwy04 = calculateRunwayWind(
-    "04",
-    s04.wd ?? sMid.wd,
-    s04.ws ?? sMid.ws,
-    s04.wgs ?? sMid.wgs,
-  );
-  const rwy22 = calculateRunwayWind(
-    "22",
-    s22.wd ?? sMid.wd,
-    s22.ws ?? sMid.ws,
-    s22.wgs ?? sMid.wgs,
-  );
+  // Fallback angin ke MID jika sensor ujung landasan kosong
+  const wd04 = s04.wd ?? sMid.wd ?? s22.wd;
+  const ws04 = s04.ws ?? sMid.ws ?? s22.ws;
+  const wgs04 = s04.wgs ?? sMid.wgs ?? s22.wgs;
 
-  // Ambil jendela data 10 menit terakhir untuk stabilitas arah angin
-  const window10m = (() => {
-    if (!latestRow || rowsDesc.length <= 1) return rowsDesc;
+  const wd22 = s22.wd ?? sMid.wd ?? s04.wd;
+  const ws22 = s22.ws ?? sMid.ws ?? s04.ws;
+  const wgs22 = s22.wgs ?? sMid.wgs ?? s04.wgs;
+
+  const rwy04 = calculateRunwayWind("04", wd04, ws04, wgs04);
+  const rwy22 = calculateRunwayWind("22", wd22, ws22, wgs22);
+
+  // Rata-rata vektor angin 10 menit untuk mencegah flip-flop RWY IN USE
+  let avg04 = { wd: wd04, ws: ws04 };
+  let avg22 = { wd: wd22, ws: ws22 };
+
+  if (rows.length > 1 && latestRow) {
     const latestMs = new Date(latestRow.received_at).getTime();
-    if (Number.isNaN(latestMs)) return rowsDesc.slice(0, 10);
-    const cutoffMs = latestMs - 10 * 60 * 1000;
-    const filtered = rowsDesc.filter(
-      (r) => new Date(r.received_at).getTime() >= cutoffMs,
-    );
-    return filtered.length > 0 ? filtered : [latestRow];
-  })();
+    const windowRows = rows.filter((r) => {
+      const ms = new Date(r.received_at).getTime();
+      return !Number.isNaN(ms) && latestMs - ms <= 10 * 60 * 1000;
+    });
 
-  // Hitung rata-rata vektor 10 menit pada masing-masing ujung landasan
-  const avg04Vec = averageVectorWind(
-    window10m.map((r) => {
-      const a = extractSensor(r, "site04");
-      const m = extractSensor(r, "middle");
-      return { wd: a.wd ?? m.wd, ws: a.ws ?? m.ws };
-    }),
-  );
-  const avg22Vec = averageVectorWind(
-    window10m.map((r) => {
-      const b = extractSensor(r, "site22");
-      const m = extractSensor(r, "middle");
-      return { wd: b.wd ?? m.wd, ws: b.ws ?? m.ws };
-    }),
-  );
-
-  const avgRwy04 = calculateRunwayWind("04", avg04Vec.wd, avg04Vec.ws, null);
-  const avgRwy22 = calculateRunwayWind("22", avg22Vec.wd, avg22Vec.ws, null);
-
-  // Deteksi pergeseran arah angin signifikan dalam 10 menit terakhir (saat kecepatan >= 5 kt)
-  let windShift10m = 0;
-  const refWd = sMid.wd ?? s04.wd ?? s22.wd;
-  const refWs = Math.max(sMid.ws ?? 0, s04.ws ?? 0, s22.ws ?? 0);
-  if (refWd !== null && refWs >= WALS_CONFIG.lightWindThresholdKt) {
-    for (let i = 1; i < window10m.length; i++) {
-      const prevMid = extractSensor(window10m[i], "middle");
-      const prev04 = extractSensor(window10m[i], "site04");
-      const prev22 = extractSensor(window10m[i], "site22");
-      const prevWd = prevMid.wd ?? prev04.wd ?? prev22.wd;
-      const prevWs = Math.max(prevMid.ws ?? 0, prev04.ws ?? 0, prev22.ws ?? 0);
-      if (prevWd !== null && prevWs >= WALS_CONFIG.lightWindThresholdKt) {
-        const diff = angleDiffDeg(prevWd, refWd);
-        if (diff > windShift10m) windShift10m = diff;
-      }
-    }
-  }
-  const isWindUnstable = windShift10m >= WALS_CONFIG.windShiftAlertDeg;
-
-  const warnings: string[] = [];
-  if (isWindUnstable) {
-    warnings.push(
-      `Arah angin bergeser cepat (Δ${windShift10m}° dalam 10 mnt terakhir); tahan pergantian RWY hingga arah stabil.`,
-    );
-  }
-
-  // Evaluasi visibilitas kedua ujung terhadap minima RNP WALS
-  const visValues = [s04.vis, s22.vis].filter((v): v is number => v !== null);
-  const minVisibility = visValues.length > 0 ? Math.min(...visValues) : null;
-
-  if (
-    s04.vis !== null &&
-    s22.vis !== null &&
-    Math.abs(s04.vis - s22.vis) >= 1500 &&
-    minVisibility !== null &&
-    minVisibility < WALS_CONFIG.rnpMinimaVis.rwy22Lnav
-  ) {
-    warnings.push(
-      `Visibilitas antar ujung timpang (RWY 04: ${s04.vis} m, RWY 22: ${s22.vis} m).`,
-    );
-  }
-
-  // Keputusan dasar dari angin rata-rata 10 menit (deadband 1 kt memihak RWY 04 agar anti flip-flop)
-  const maxSpeed = Math.max(rwy04.windSpeed ?? 0, rwy22.windSpeed ?? 0);
-  const isCalm = maxSpeed <= WALS_CONFIG.lightWindThresholdKt;
-
-  const hwDiff04vs22 = avgRwy04.headwind - avgRwy22.headwind;
-  const windOptimalRunway: "04" | "22" = hwDiff04vs22 >= -1.0 ? "04" : "22";
-
-  let recommended: "04" | "22" = isCalm
-    ? WALS_CONFIG.preferentialRunway
-    : windOptimalRunway;
-  let decisionFactor: RunwayDecisionFactor = isCalm ? "PREFERENTIAL" : "WIND";
-
-  // Layer Override Visibility Minima RNP WALS
-  const { rwy04LnavVnav, rwy22Lnav } = WALS_CONFIG.rnpMinimaVis;
-  if (minVisibility !== null && minVisibility < rwy04LnavVnav) {
-    decisionFactor = "BELOW_MINIMA";
-    warnings.push(
-      `Visibilitas ${minVisibility} m di bawah minima RNP RWY 04 (${rwy04LnavVnav} m) & RWY 22 (${rwy22Lnav} m).`,
-    );
-    if (rwy04.tailwind <= WALS_CONFIG.lightWindThresholdKt) {
-      recommended = "04";
-    }
-  } else if (minVisibility !== null && minVisibility < rwy22Lnav) {
-    // Visibilitas 2800 - 3899 m: RWY 22 di bawah minima, RWY 04 masih memenuhi LNAV/VNAV
-    if (rwy04.tailwind <= WALS_CONFIG.lightWindThresholdKt) {
-      recommended = "04";
-      decisionFactor = "VISIBILITY_OVERRIDE";
-    } else {
-      warnings.push(
-        `Visibilitas ${minVisibility} m di bawah minima RNP RWY 22 (${rwy22Lnav} m), namun RWY 04 memiliki tailwind ${rwy04.tailwind} kt.`,
+    if (windowRows.length >= 2) {
+      avg04 = vectorAverageWind(
+        windowRows.map((r) => {
+          const a = extractSensor(r, "site04");
+          const m = extractSensor(r, "middle");
+          return { wd: a.wd ?? m.wd, ws: a.ws ?? m.ws };
+        }),
+      );
+      avg22 = vectorAverageWind(
+        windowRows.map((r) => {
+          const b = extractSensor(r, "site22");
+          const m = extractSensor(r, "middle");
+          return { wd: b.wd ?? m.wd, ws: b.ws ?? m.ws };
+        }),
       );
     }
   }
 
-  const active = recommended === "04" ? rwy04 : rwy22;
-  const usedPersistence = window10m.length >= 3;
+  const rwy04Avg = calculateRunwayWind("04", avg04.wd, avg04.ws, null);
+  const rwy22Avg = calculateRunwayWind("22", avg22.wd, avg22.ws, null);
 
-  let reason = "";
-  if (decisionFactor === "BELOW_MINIMA") {
-    reason = `Visibilitas ${minVisibility} m di bawah minima RNP kedua landasan; RWY ${recommended} ditampilkan sebagai acuan angin permukaan`;
-  } else if (decisionFactor === "VISIBILITY_OVERRIDE") {
-    reason = `Visibilitas ${minVisibility} m di bawah minima RNP RWY 22 (${rwy22Lnav} m); prioritas RWY 04 (minima ${rwy04LnavVnav} m, ${
-      rwy04.headwind >= 0
-        ? `headwind +${rwy04.headwind} kt`
-        : `tailwind ${rwy04.tailwind} kt`
-    })`;
-  } else if (isCalm) {
-    reason = `Angin ringan (≤ ${WALS_CONFIG.lightWindThresholdKt} kt), prioritas RWY ${WALS_CONFIG.preferentialRunway}`;
-  } else if (active.headwind >= 0) {
-    reason = `Headwind optimal (+${active.headwind} kt${
-      usedPersistence ? ", stabil 10 mnt" : ""
-    }) dengan crosswind ${active.crosswind} kt dari ${active.crosswindSide}`;
-  } else {
-    reason = `Tailwind paling minimal (${active.tailwind} kt${
-      usedPersistence ? ", rata-rata 10 mnt" : ""
-    }) dibanding ujung landasan sebaliknya`;
+  const maxAvgSpeed = Math.max(avg04.ws ?? 0, avg22.ws ?? 0);
+  const isCalm = maxAvgSpeed <= 5;
+
+  let recommended: "04" | "22" = "04";
+  let decisionFactor: RunwayRecommendation["decisionFactor"] = "PREFERENTIAL";
+  let reason =
+    "Angin permukaan tenang/ringan (≤ 5 kt), mengutamakan preferential RWY 04.";
+  const warnings: string[] = [];
+
+  if (!isCalm) {
+    // Deadband 1 kt agar tidak mudah bolak-balik saat angin tegak lurus (crosswind murni)
+    if (rwy22Avg.headwind - rwy04Avg.headwind > 1) {
+      recommended = "22";
+      decisionFactor = "WIND";
+      reason = `Komponen headwind rata-rata 10 mnt lebih menguntungkan pada RWY 22 (+${rwy22Avg.headwind} kt).`;
+    } else {
+      recommended = "04";
+      decisionFactor = "WIND";
+      reason = `Komponen headwind rata-rata 10 mnt lebih menguntungkan pada RWY 04 (+${rwy04Avg.headwind} kt).`;
+    }
   }
 
-  const note = "(Penetapan akhir RWY IN USE oleh ATC).";
+  // Evaluasi Visibility Minima RNP WALS (RWY 04: 2800 m | RWY 22: 3900 m)
+  const visCandidates = [s04.vis, s22.vis].filter(
+    (v): v is number => v !== null,
+  );
+  const minVis = visCandidates.length > 0 ? Math.min(...visCandidates) : null;
+
+  if (minVis !== null) {
+    if (minVis < WALS_CONFIG.rnpMinimaVisM.rwy04) {
+      decisionFactor = "BELOW_MINIMA";
+      warnings.push(
+        `Visibility ${minVis} m berada di bawah minima RNP RWY 04 (${WALS_CONFIG.rnpMinimaVisM.rwy04} m) maupun RWY 22 (${WALS_CONFIG.rnpMinimaVisM.rwy22} m).`,
+      );
+    } else if (
+      recommended === "22" &&
+      minVis < WALS_CONFIG.rnpMinimaVisM.rwy22
+    ) {
+      if (rwy04.tailwind <= 5) {
+        recommended = "04";
+        decisionFactor = "VISIBILITY_OVERRIDE";
+        reason = `Override ke RWY 04 karena visibility ${minVis} m di bawah minima RNP RWY 22 (${WALS_CONFIG.rnpMinimaVisM.rwy22} m), dengan tailwind RWY 04 masih aman (${rwy04.tailwind} kt ≤ 5 kt).`;
+        warnings.push(
+          `Visibility ${minVis} m < minima RNP RWY 22 (${WALS_CONFIG.rnpMinimaVisM.rwy22} m); RWY 04 direkomendasikan.`,
+        );
+      } else {
+        warnings.push(
+          `Visibility ${minVis} m < minima RNP RWY 22 (${WALS_CONFIG.rnpMinimaVisM.rwy22} m), namun tailwind RWY 04 mencapai ${rwy04.tailwind} kt (> 5 kt).`,
+        );
+      }
+    }
+  }
+
+  const active = recommended === "04" ? rwy04 : rwy22;
+  if (active.crosswind >= 15) {
+    warnings.push(
+      `Crosswind signifikan ${active.crosswind} kt (${active.crosswindSide}) pada RWY ${recommended}.`,
+    );
+  }
+  if (active.tailwind >= 5) {
+    warnings.push(
+      `Komponen tailwind ${active.tailwind} kt terdeteksi pada RWY ${recommended}.`,
+    );
+  }
 
   return {
     recommended,
     isCalm,
     decisionFactor,
     reason,
-    note,
+    note: "Penetapan akhir RWY IN USE tetap menjadi kewenangan ATC.",
     warnings,
-    windShift10m,
-    isWindUnstable,
-    minVisibility,
     rwy04,
     rwy22,
   };
 }
 
-// === INDIKASI SURFACE HORIZONTAL WIND SHEAR (3 SENSOR AWOS) ===
 function vectorDiffKt(
   wd1: number | null,
   ws1: number | null,
@@ -653,7 +572,7 @@ function vectorDiffKt(
   const r2 = (wd2 * Math.PI) / 180;
   const du = ws1 * Math.sin(r1) - ws2 * Math.sin(r2);
   const dv = ws1 * Math.cos(r1) - ws2 * Math.cos(r2);
-  return round1(Math.sqrt(du * du + dv * dv));
+  return round1(Math.hypot(du, dv));
 }
 
 export function evaluateWindShear(row?: AwosRawRow): WindShearResult {
@@ -724,7 +643,7 @@ export function evaluateWindShear(row?: AwosRawRow): WindShearResult {
   let summary =
     "Distribusi vektor angin sepanjang RWY 04–MID–22 seragam, tidak ada indikasi wind shear permukaan.";
 
-  // INDIKASI KUAT dipicu perbedaan spasial antar sensor (acuan umum LLWAS ≥ 15 kt)
+  // INDIKASI KUAT dipicu perbedaan spasial antar sensor (acuan umum LLWAS / ICAO Doc 9817 ≥ 15 kt)
   if (topPair.diff >= 15 || headwindDiff >= 15) {
     level = "INDIKASI KUAT";
     summary = `Perbedaan angin spasial signifikan (${topPair.label}: Δvektor ${topPair.diff} kt, Δheadwind ${headwindDiff} kt). Evaluasi penerbitan Wind Shear Alert.`;
@@ -758,218 +677,302 @@ export function evaluateWindShear(row?: AwosRawRow): WindShearResult {
   };
 }
 
-// === CARI DATA HISTORIS SESUAI INTERVAL MENIT ===
-export function findHistoricalRow(
-  rowsDesc: AwosRawRow[],
-  minutesAgo: number,
-): AwosRawRow | undefined {
-  if (rowsDesc.length < 2) return undefined;
-  const latestMs = new Date(rowsDesc[0].received_at).getTime();
-  const targetMs = latestMs - minutesAgo * 60 * 1000;
-
-  let closest: AwosRawRow | undefined;
-  let minDiff = Infinity;
-
-  for (let i = 1; i < rowsDesc.length; i++) {
-    const ms = new Date(rowsDesc[i].received_at).getTime();
-    const diff = Math.abs(ms - targetMs);
-    if (diff < minDiff) {
-      minDiff = diff;
-      closest = rowsDesc[i];
-    }
-  }
-
-  return closest;
-}
-
-// === EVALUASI 5 KATEGORI PESAWAT ===
 export function evaluateAllAircraft(
-  latestRow: AwosRawRow | undefined,
+  latestRow?: AwosRawRow,
   row5mAgo?: AwosRawRow,
-  rowsDesc?: AwosRawRow[],
+  historyRows?: AwosRawRow[],
 ): AircraftEvaluation[] {
   const rwyRec = getRunwayRecommendation(
-    rowsDesc && rowsDesc.length > 0 ? rowsDesc : latestRow,
+    historyRows && historyRows.length > 0 ? historyRows : latestRow,
   );
   const activeRwy = rwyRec.recommended === "04" ? rwyRec.rwy04 : rwyRec.rwy22;
-  const shear = evaluateWindShear(latestRow);
 
   const s04 = extractSensor(latestRow, "site04");
   const sMid = extractSensor(latestRow, "middle");
   const s22 = extractSensor(latestRow, "site22");
+  const windShear = evaluateWindShear(latestRow);
 
-  const visValues = [s04.vis, s22.vis].filter((v): v is number => v !== null);
-  const minVis = visValues.length > 0 ? Math.min(...visValues) : null;
+  // Visibilitas konservatif (ambil yang terendah antara RWY 04 & RWY 22)
+  const visList = [s04.vis, s22.vis].filter((v): v is number => v !== null);
+  const minVis = visList.length > 0 ? Math.min(...visList) : null;
 
-  const gustMax = Math.max(
-    activeRwy.gustSpeed ?? 0,
-    activeRwy.windSpeed ?? 0,
-    sMid.wgs ?? 0,
-    sMid.ws ?? 0,
-  );
+  // Kecepatan angin / gust puncak (RWY aktif vs MID)
+  const windCandidates = [
+    activeRwy.windSpeed,
+    activeRwy.gustSpeed,
+    sMid.ws,
+    sMid.wgs,
+  ].filter((v): v is number => v !== null);
+  const peakWind = windCandidates.length > 0 ? Math.max(...windCandidates) : 0;
 
-  const hasLightningOrTS = [s04.ltx, sMid.ltx, s22.ltx, s04.pw, s22.pw].some(
-    (val) => {
-      const u = (val || "").toUpperCase();
-      return u.includes("LTG") || u.includes("TS");
-    },
-  );
+  // Cek apakah benar-benar gusty (WGS - WS >= 10 kt) untuk pelabelan alasan
+  const isTrueGust =
+    (activeRwy.gustSpeed !== null &&
+      activeRwy.windSpeed !== null &&
+      activeRwy.gustSpeed - activeRwy.windSpeed >= 10) ||
+    (sMid.wgs !== null && sMid.ws !== null && sMid.wgs - sMid.ws >= 10);
 
-  // Perubahan arah angin 5 menit (khusus sensitivitas helikopter)
-  const prevMid = extractSensor(row5mAgo, "middle");
-  const dirShift5m =
-    sMid.wd !== null && prevMid.wd !== null && (sMid.ws ?? 0) >= 5
-      ? angleDiffDeg(prevMid.wd, sMid.wd)
-      : 0;
+  // Cuaca (PW) hanya dari RWY 04 & RWY 22; Lightning (LTX) hanya dari MID
+  const tsLocations: string[] = [];
+  if (s04.pw.toUpperCase().includes("TS")) tsLocations.push("RWY 04");
+  if (s22.pw.toUpperCase().includes("TS")) tsLocations.push("RWY 22");
+
+  const hasTs = tsLocations.length > 0;
+  const hasLightning = sMid.ltx.toUpperCase().includes("LTG");
+
+  // Evaluasi pergeseran arah angin 5 menit pada ketiga sensor (RWY 04, MID, RWY 22)
+  const dirShiftChecks: { key: SensorKey; label: string }[] = [
+    { key: "site04", label: "RWY 04" },
+    { key: "middle", label: "MID" },
+    { key: "site22", label: "RWY 22" },
+  ];
+
+  const dirShiftBySensor = dirShiftChecks.map(({ key, label }) => {
+    const curr = extractSensor(latestRow, key);
+    const prev = extractSensor(row5mAgo, key);
+    const maxWs = Math.max(curr.ws ?? 0, prev.ws ?? 0);
+    const hasDir = curr.wd !== null && prev.wd !== null;
+
+    return {
+      key,
+      label,
+      shift: hasDir ? angleDiffDeg(prev.wd!, curr.wd!) : 0,
+      maxWs,
+      valid: hasDir,
+    };
+  });
 
   return AIRCRAFT_THRESHOLDS.map((cfg) => {
     let status: SafetyLevel = "AMAN";
     const reasons: string[] = [];
 
-    const elevate = (next: SafetyLevel, reason: string) => {
-      if (LEVEL_RANK[next] > LEVEL_RANK[status]) {
-        status = next;
+    const elevate = (lvl: SafetyLevel, reason: string) => {
+      if (LEVEL_RANK[lvl] > LEVEL_RANK[status]) {
+        status = lvl;
       }
-      reasons.push(reason);
+      if (!reasons.includes(reason)) {
+        reasons.push(reason);
+      }
     };
 
-    const xw = activeRwy.crosswind;
-    const tw = activeRwy.tailwind;
-
-    // 1. Cek Wind Shear Kuat -> langsung AWAS
-    if (shear.level === "INDIKASI KUAT") {
-      elevate("AWAS", `Indikasi SFC Wind Shear (${shear.maxVectorDiff} kt)`);
-    } else if (shear.level === "POTENSI") {
-      elevate("SIAGA", `Potensi SFC Wind Shear (${shear.maxVectorDiff} kt)`);
+    // 1. Evaluasi Global: Wind Shear, Thunderstorm (TS -> SIAGA), & Lightning (LTG -> WASPADA)
+    if (windShear.level === "INDIKASI KUAT") {
+      elevate(
+        "AWAS",
+        `Indikasi Kuat SFC Wind Shear (${windShear.pairLabel}: Δ${windShear.maxVectorDiff} kt)`,
+      );
+    } else if (windShear.level === "POTENSI") {
+      elevate(
+        "SIAGA",
+        `Potensi SFC Wind Shear (${windShear.pairLabel}: Δ${windShear.maxVectorDiff} kt)`,
+      );
     }
 
-    // 2. Cek Petir / Thunderstorm
-    if (hasLightningOrTS) {
-      elevate("SIAGA", "Aktivitas Petir / TS di sekitar bandara");
+    if (hasTs) {
+      elevate(
+        "SIAGA",
+        `Thunderstorm (TS) terdeteksi di ${tsLocations.join(" & ")}`,
+      );
+    } else if (hasLightning) {
+      elevate(
+        "WASPADA",
+        `Aktivitas Lightning (${sMid.ltx}) terdeteksi di sensor MID`,
+      );
     }
 
-    // 3. Evaluasi Angin (Helikopter berbasis total wind/gust, Fixed-wing berbasis XW/TW/Gust)
-    if (cfg.type === "heli") {
-      if (gustMax >= cfg.awas.gust) {
-        elevate("AWAS", `Angin/Gust ${round1(gustMax)} kt`);
-      } else if (gustMax >= cfg.siaga.gust) {
-        elevate("SIAGA", `Angin/Gust ${round1(gustMax)} kt`);
-      } else if (gustMax >= cfg.waspada.gust) {
-        elevate("WASPADA", `Angin/Gust ${round1(gustMax)} kt`);
-      }
-
-      if (cfg.waspada.dirShift5m && dirShift5m >= cfg.waspada.dirShift5m) {
-        elevate("WASPADA", `Pergeseran arah angin Δ${dirShift5m}° (5 mnt)`);
-      }
-    } else {
-      // Crosswind
-      if (xw >= cfg.awas.xw) {
-        elevate("AWAS", `Crosswind ${xw} kt (RWY ${activeRwy.runway})`);
-      } else if (xw >= cfg.siaga.xw) {
-        elevate("SIAGA", `Crosswind ${xw} kt (RWY ${activeRwy.runway})`);
-      } else if (xw >= cfg.waspada.xw) {
-        elevate("WASPADA", `Crosswind ${xw} kt (RWY ${activeRwy.runway})`);
-      }
-
-      // Tailwind
-      if (tw >= cfg.awas.tw) {
-        elevate("AWAS", `Tailwind ${tw} kt`);
-      } else if (tw >= cfg.siaga.tw) {
-        elevate("SIAGA", `Tailwind ${tw} kt`);
-      } else if (tw >= cfg.waspada.tw) {
-        elevate("WASPADA", `Tailwind ${tw} kt`);
-      }
-
-      // Gust
-      if (gustMax >= cfg.awas.gust) {
-        elevate("AWAS", `Gust ${round1(gustMax)} kt`);
-      } else if (gustMax >= cfg.siaga.gust) {
-        elevate("SIAGA", `Gust ${round1(gustMax)} kt`);
-      } else if (gustMax >= cfg.waspada.gust) {
-        elevate("WASPADA", `Gust ${round1(gustMax)} kt`);
-      }
-    }
-
-    // 4. Visibilitas
+    // 2. Evaluasi Visibility
     if (minVis !== null) {
       if (minVis < cfg.awas.vis) {
-        elevate("AWAS", `Visibilitas ${minVis} m`);
+        elevate("AWAS", `Visibility rendah ${minVis} m (< ${cfg.awas.vis} m)`);
       } else if (minVis < cfg.siaga.vis) {
-        elevate("SIAGA", `Visibilitas ${minVis} m`);
+        elevate(
+          "SIAGA",
+          `Visibility menurun ${minVis} m (< ${cfg.siaga.vis} m)`,
+        );
       } else if (minVis < cfg.waspada.vis) {
-        elevate("WASPADA", `Visibilitas ${minVis} m`);
+        elevate("WASPADA", `Visibility ${minVis} m (< ${cfg.waspada.vis} m)`);
       }
     }
 
-    const desc = STATUS_DESCRIPTIONS[status];
+    // 3. Evaluasi Kecepatan Angin / Gust
+    const windLabel = isTrueGust ? "Gust" : "Angin";
+    if (peakWind >= cfg.awas.gust) {
+      elevate("AWAS", `${windLabel} ${peakWind} kt (≥ ${cfg.awas.gust} kt)`);
+    } else if (peakWind >= cfg.siaga.gust) {
+      elevate("SIAGA", `${windLabel} ${peakWind} kt (≥ ${cfg.siaga.gust} kt)`);
+    } else if (peakWind >= cfg.waspada.gust) {
+      elevate(
+        "WASPADA",
+        `${windLabel} ${peakWind} kt (≥ ${cfg.waspada.gust} kt)`,
+      );
+    }
+
+    // 4. Evaluasi Khusus Helikopter vs Fixed-Wing
+    if (cfg.type === "heli") {
+      const heliCfg = cfg.heliDirShift5m ?? {
+        waspadaDeg: 45,
+        siagaDeg: 90,
+        minWindKt: 5,
+        strongWindKt: 10,
+      };
+
+      const activeShifts = dirShiftBySensor.filter(
+        (s) => s.valid && s.maxWs >= heliCfg.minWindKt,
+      );
+
+      // Sensor dengan pergeseran ekstrem (>= 90°)
+      const extremeShifts = activeShifts.filter(
+        (s) => s.shift >= heliCfg.siagaDeg,
+      );
+
+      // Syarat naik ke SIAGA:
+      // - Pergeseran ekstrem (>= 90°) pada angin >= 10 kt di sensor mana pun, ATAU
+      // - Pergeseran ekstrem (>= 90°) di area MID, ATAU
+      // - Pergeseran ekstrem (>= 90°) serentak di >= 2 sensor
+      const hasStrongExtreme = extremeShifts.some(
+        (s) => s.maxWs >= heliCfg.strongWindKt,
+      );
+      const hasMidExtreme = extremeShifts.some((s) => s.key === "middle");
+      const isSiagaShift =
+        hasStrongExtreme || hasMidExtreme || extremeShifts.length >= 2;
+
+      if (isSiagaShift) {
+        const detailLokasi = extremeShifts
+          .map((s) => `${s.label} (Δ${s.shift}° / ${s.maxWs} kt)`)
+          .join(", ");
+        elevate(
+          "SIAGA",
+          `Pergeseran arah angin ekstrem 5 mnt di ${detailLokasi}`,
+        );
+      } else {
+        const waspadaShifts = activeShifts.filter(
+          (s) => s.shift >= heliCfg.waspadaDeg,
+        );
+        if (waspadaShifts.length > 0) {
+          const detailLokasi = waspadaShifts
+            .map((s) => `${s.label} (Δ${s.shift}°)`)
+            .join(", ");
+          elevate("WASPADA", `Pergeseran arah angin 5 mnt di ${detailLokasi}`);
+        }
+      }
+    } else {
+      // Crosswind pada RWY aktif
+      if (activeRwy.crosswind >= cfg.awas.xw) {
+        elevate(
+          "AWAS",
+          `Crosswind RWY ${activeRwy.runway} ${activeRwy.crosswind} kt (${activeRwy.crosswindSide})`,
+        );
+      } else if (activeRwy.crosswind >= cfg.siaga.xw) {
+        elevate(
+          "SIAGA",
+          `Crosswind RWY ${activeRwy.runway} ${activeRwy.crosswind} kt (${activeRwy.crosswindSide})`,
+        );
+      } else if (activeRwy.crosswind >= cfg.waspada.xw) {
+        elevate(
+          "WASPADA",
+          `Crosswind RWY ${activeRwy.runway} ${activeRwy.crosswind} kt (${activeRwy.crosswindSide})`,
+        );
+      }
+
+      // Tailwind pada RWY aktif
+      if (activeRwy.tailwind >= cfg.awas.tw) {
+        elevate(
+          "AWAS",
+          `Tailwind RWY ${activeRwy.runway} ${activeRwy.tailwind} kt`,
+        );
+      } else if (activeRwy.tailwind >= cfg.siaga.tw) {
+        elevate(
+          "SIAGA",
+          `Tailwind RWY ${activeRwy.runway} ${activeRwy.tailwind} kt`,
+        );
+      } else if (activeRwy.tailwind >= cfg.waspada.tw) {
+        elevate(
+          "WASPADA",
+          `Tailwind RWY ${activeRwy.runway} ${activeRwy.tailwind} kt`,
+        );
+      }
+    }
+
+    if (reasons.length === 0) {
+      reasons.push("Kondisi cuaca stabil");
+    }
+
     return {
       id: cfg.id,
+      type: cfg.type,
       name: cfg.name,
       subtitle: cfg.subtitle,
-      type: cfg.type,
       status,
-      reasons: reasons.length > 0 ? reasons : ["Kondisi cuaca stabil"],
-      impact: desc.impact,
-      advisory: desc.advisory,
+      reasons,
+      impact: STATUS_DESCRIPTIONS[status].impact,
+      advisory: STATUS_DESCRIPTIONS[status].advisory,
     };
   });
 }
 
-// === HISTORI PERUBAHAN STATUS (30 MENIT TERAKHIR DARI LOG AWOS) ===
-export function buildStatusHistory30m(
-  rowsDesc: AwosRawRow[],
-): StatusHistoryItem[] {
-  if (rowsDesc.length < 2) return [];
+export function buildStatusHistory30m(rows: AwosRawRow[]): StatusHistoryItem[] {
+  if (!rows || rows.length < 2) return [];
 
-  const latestMs = new Date(rowsDesc[0].received_at).getTime();
+  const latestMs = new Date(rows[0].received_at).getTime();
+  if (Number.isNaN(latestMs)) return [];
+
   const cutoffMs = latestMs - 30 * 60 * 1000;
-
-  // Filter 30 menit terakhir dan urutkan dari lama ke baru
-  const windowAsc = rowsDesc
-    .filter((r) => new Date(r.received_at).getTime() >= cutoffMs)
+  // Urutkan kronologis dari terlama ke terbaru dalam jendela 30 menit
+  const chronological = rows
+    .filter((r) => {
+      const ms = new Date(r.received_at).getTime();
+      return !Number.isNaN(ms) && ms >= cutoffMs;
+    })
+    .slice()
     .reverse();
 
-  if (windowAsc.length < 2) return [];
+  if (chronological.length < 2) return [];
 
-  const history: StatusHistoryItem[] = [];
-  let prevMap: Record<string, SafetyLevel> = {};
+  const events: StatusHistoryItem[] = [];
+  const prevStatusByAircraft: Record<string, SafetyLevel> = {};
 
-  windowAsc.forEach((row, idx) => {
-    const row5m = idx >= 5 ? windowAsc[idx - 5] : windowAsc[0];
-    const evals = evaluateAllAircraft(row, row5m);
+  for (let i = 0; i < chronological.length; i++) {
+    const row = chronological[i];
+    const rowMs = new Date(row.received_at).getTime();
 
-    if (idx === 0) {
-      evals.forEach((ev) => {
-        prevMap[ev.id] = ev.status;
-      });
-      return;
+    // Cari baris sekitar 5 menit sebelum `row`
+    let row5m: AwosRawRow | undefined;
+    let bestDiff = Infinity;
+    for (const candidate of rows) {
+      const cMs = new Date(candidate.received_at).getTime();
+      if (Number.isNaN(cMs) || cMs >= rowMs) continue;
+      const diff = Math.abs(rowMs - cMs - 5 * 60 * 1000);
+      if (diff < bestDiff && diff <= 3 * 60 * 1000) {
+        bestDiff = diff;
+        row5m = candidate;
+      }
     }
 
-    const timeLabel = new Date(row.received_at).toLocaleTimeString("id-ID", {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      timeZone: "Asia/Makassar",
-    });
+    const evals = evaluateAllAircraft(row, row5m);
+    const timeLabel =
+      new Date(row.received_at).toLocaleTimeString("id-ID", {
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Asia/Makassar",
+      }) + " WITA";
 
-    evals.forEach((ev) => {
-      const prevStatus = prevMap[ev.id];
-      if (prevStatus && prevStatus !== ev.status) {
-        history.push({
-          id: `${row.id}-${ev.id}`,
+    for (const ev of evals) {
+      const prev = prevStatusByAircraft[ev.id];
+      if (prev && prev !== ev.status) {
+        events.push({
+          id: `${row.received_at}-${ev.id}`,
           aircraftId: ev.id,
           aircraftName: ev.name,
-          from: prevStatus,
+          from: prev,
           to: ev.status,
-          timestamp: row.received_at,
-          timeLabel: `${timeLabel} WITA`,
-          reason: ev.reasons[0] || "-",
+          reason: ev.reasons.join(" • "),
+          timeLabel,
         });
       }
-      prevMap[ev.id] = ev.status;
-    });
-  });
+      prevStatusByAircraft[ev.id] = ev.status;
+    }
+  }
 
-  // Kembalikan dari perubahan paling baru ke paling lama
-  return history.reverse();
+  // Kembalikan dari event terbaru ke terlama
+  return events.reverse();
 }
