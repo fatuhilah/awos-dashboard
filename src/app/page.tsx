@@ -91,8 +91,8 @@ export default function Home() {
 
   const fetchData = async () => {
     const [awosRes, metarRes] = await Promise.allSettled([
-      fetch(SUPABASE_URL),
-      fetch(METAR_URL),
+      fetch(SUPABASE_URL, { cache: "no-store" }),
+      fetch(METAR_URL, { cache: "no-store" }),
     ]);
 
     if (awosRes.status === "fulfilled") {
@@ -231,6 +231,7 @@ export default function Home() {
         resetCameraTrigger={resetCamera}
         hour={awosData.hour}
         droneMode={droneMode}
+        metarString={metarData.isLoaded ? metarData.rawMetar : ""}
       />
 
       {/* UI OVERLAY */}

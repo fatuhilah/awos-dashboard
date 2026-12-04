@@ -43,6 +43,7 @@ interface SceneProps {
   resetCameraTrigger: number;
   hour: number;
   droneMode?: boolean;
+  metarString?: string | null;
 }
 
 // True heading RWY 04 = 044.4° (RWY 22 = 224.4°)
@@ -626,69 +627,173 @@ function Wind3DParticles({
   );
 }
 
-// GENERATOR AWAN
-// GENERATOR AWAN YANG LEBIH REALISTIS (VARIASI BENTUK, WAKTU & GERAK ANGIN)
+type ConvectiveSector =
+  | "OTF"
+  | "AREA"
+  | "N"
+  | "NE"
+  | "E"
+  | "SE"
+  | "S"
+  | "SW"
+  | "W"
+  | "NW";
+
+interface ConvectiveCell {
+  kind: "CB" | "TCU";
+  sector: ConvectiveSector;
+}
+
+const SECTOR_VECTORS: Record<
+  Exclude<ConvectiveSector, "OTF" | "AREA">,
+  [number, number]
+> = {
+  N: [0, -1],
+  NE: [0.707, -0.707],
+  E: [1, 0],
+  SE: [0.707, 0.707],
+  S: [0, 1],
+  SW: [-0.707, 0.707],
+  W: [-1, 0],
+  NW: [-0.707, -0.707],
+};
+
+// Helper ekstrak okta & tinggi cloud base (dalam feet) dari string AWOS
+function parseAwosSky(skyStr: string) {
+  const str = (skyStr || "").toUpperCase().trim();
+  if (!str || /\b(NCD|CLR|SKC|CAVOK|NSC)\b/.test(str)) {
+    return { cover: "CLEAR" as const, baseFeet: null as number | null };
+  }
+
+  let cover: "CLEAR" | "FEW" | "SCT" | "BKN" | "OVC" = "CLEAR";
+  if (str.includes("OVC") || str.includes("VV")) cover = "OVC";
+  else if (str.includes("BKN")) cover = "BKN";
+  else if (str.includes("SCT")) cover = "SCT";
+  else if (str.includes("FEW")) cover = "FEW";
+
+  const heightMatch = str.match(/(?:FEW|SCT|BKN|OVC|VV)(\d{3})/);
+  const baseFeet = heightMatch ? parseInt(heightMatch[1], 10) * 100 : null;
+
+  return { cover, baseFeet };
+}
+
+// Parser CB / TCU dari sandi pokok METAR & bagian RMK (OTF, TO S, SW, AND N, IN AREA)
+function parseMetarConvective(metarStr: string): ConvectiveCell[] {
+  const clean = (metarStr || "").toUpperCase().replace(/=/g, "").trim();
+  if (!clean) return [];
+
+  const hasCb = /\bCB\b|(?:FEW|SCT|BKN|OVC)\d{3}CB\b/.test(clean);
+  const hasTcu = /\bTCU\b|(?:FEW|SCT|BKN|OVC)\d{3}TCU\b/.test(clean);
+  if (!hasCb && !hasTcu) return [];
+
+  const kind: "CB" | "TCU" = hasCb ? "CB" : "TCU";
+  const rmkMatch = clean.match(/\bRMK\b(.*)$/);
+  const rmkText = rmkMatch ? rmkMatch[1] : "";
+
+  if (rmkText) {
+    // Ambil klausa setelah kata CB/TCU sampai ketemu kelompok sandi lain (MOV, SLP, T0..., Q...)
+    const clauseMatch = rmkText.match(
+      /\b(?:CB|TCU)\b([\s\S]*?)(?=\b(?:MOV|MOVG|MOVING|SLP\d{3}|T\d{8}|Q\d{4}|NOSIG|TEMPO|BECMG)\b|$)/,
+    );
+    // Jika RMK tidak menyebut CB/TCU sama sekali, jangan ambil arah dari remark lain
+    if (!clauseMatch) return [{ kind, sector: "AREA" }];
+    const clause = clauseMatch[1];
+
+    const cells: ConvectiveCell[] = [];
+
+    if (/\b(OTF|OVER\s+THE\s+FIELD|OVHD)\b/.test(clause)) {
+      cells.push({ kind, sector: "OTF" });
+    }
+
+    if (/\b(IN\s+AREA|ALL\s+QUADRANTS|ALQDS)\b/.test(clause)) {
+      cells.push({ kind, sector: "AREA" });
+    }
+
+    // Ekstrak semua arah mata angin (contoh: "TO S, SW, AND N" -> ["S", "SW", "N"])
+    const dirMatches = clause.match(/\b(NE|NW|SE|SW|N|S|E|W)\b/g);
+    if (dirMatches && dirMatches.length > 0) {
+      const uniqueDirs = Array.from(new Set(dirMatches)) as Exclude<
+        ConvectiveSector,
+        "OTF" | "AREA"
+      >[];
+      uniqueDirs.forEach((dir) => cells.push({ kind, sector: dir }));
+    }
+
+    if (cells.length > 0) return cells;
+  }
+
+  // Fallback jika METAR melaporkan FEW018CB / SCT020TCU tanpa rincian arah di RMK
+  return [{ kind, sector: "AREA" }];
+}
+
+// GENERATOR AWAN REALISTIS (LAPISAN AWOS + SEL KONVEKTIF CB/TCU DARI METAR RMK)
 function RealisticClouds({
   skyString,
+  metarString = "",
   isNight = false,
   windDirDeg = 44.4,
   windSpeedKt = 5,
 }: {
   skyString: string;
+  metarString?: string;
   isNight?: boolean;
   windDirDeg?: number;
   windSpeedKt?: number;
 }) {
-  const str = (skyString || "").toUpperCase();
   const groupRef = useRef<THREE.Group>(null);
+  const { cover, baseFeet } = useMemo(
+    () => parseAwosSky(skyString),
+    [skyString],
+  );
+  const convectiveCells = useMemo(
+    () => parseMetarConvective(metarString),
+    [metarString],
+  );
 
-  const hasCbOrTcu = /\b(CB|TCU)\b/.test(str);
-  const isOvercast = str.includes("OVC") || str.includes("VV");
-  const isBroken = str.includes("BKN");
-  const isScattered = str.includes("SCT");
-  const isFew = str.includes("FEW");
+  const isOvercast = cover === "OVC";
+  const isBroken = cover === "BKN";
+  const isScattered = cover === "SCT";
+  const isFew = cover === "FEW";
 
   const cloudData = useMemo(() => {
+    const defaultBase = isOvercast ? 48 : isBroken ? 54 : 60;
+    const baseAltitude =
+      baseFeet !== null
+        ? THREE.MathUtils.clamp(42 + (baseFeet / 1000) * 8, 46, 92)
+        : defaultBase;
+
+    // 1. Lapisan Awan Umum dari Sensor AWOS
     let count = 0;
-    if (isOvercast) count = 28;
+    if (isOvercast) count = 26;
     else if (isBroken) count = 18;
     else if (isScattered) count = 10;
     else if (isFew) count = 5;
 
-    if (hasCbOrTcu && count === 0) count = 8;
-
-    return Array.from({ length: count }, (_, idx) => {
-      // Distribusi melingkar/menyebar halus agar tidak menggumpal di satu sudut
+    const regularClouds = Array.from({ length: count }, (_, idx) => {
       const angle =
         (idx / Math.max(count, 1)) * Math.PI * 2 + Math.random() * 0.8;
       const radius = 35 + Math.random() * 210;
       const x = Math.cos(angle) * radius + (Math.random() - 0.5) * 80;
       const z = Math.sin(angle) * radius + (Math.random() - 0.5) * 80;
+      const y = baseAltitude + Math.random() * 18;
 
-      const baseAltitude = isOvercast ? 46 : isBroken ? 52 : 58;
-      const y = baseAltitude + Math.random() * (hasCbOrTcu ? 34 : 20);
-
-      const widthX = (hasCbOrTcu ? 24 : 20) + Math.random() * 22;
-      const heightY =
-        (hasCbOrTcu ? 18 : 8) + Math.random() * (hasCbOrTcu ? 10 : 7);
-      const depthZ = (hasCbOrTcu ? 24 : 20) + Math.random() * 22;
+      const widthX = 28 + Math.random() * 22;
+      const heightY = 12 + Math.random() * 8;
+      const depthZ = 28 + Math.random() * 22;
 
       const opacity = isOvercast
-        ? 0.72 + Math.random() * 0.22
-        : 0.45 + Math.random() * 0.35;
+        ? 0.78 + Math.random() * 0.18
+        : 0.52 + Math.random() * 0.3;
+      const volume = 12 + Math.random() * 6;
+      const segments = isOvercast ? 20 : 16;
 
-      const volume = 0.85 + Math.random() * 0.45;
-      const segments = isOvercast || hasCbOrTcu ? 24 : 18;
-
-      let color = "#f8fafc";
+      let color = "#ffffff";
       if (isNight) {
-        color = isOvercast || hasCbOrTcu ? "#1e293b" : "#334155";
+        color = isOvercast ? "#334155" : "#475569";
       } else if (isOvercast) {
-        color = idx % 3 === 0 ? "#64748b" : "#7f8c8d";
-      } else if (hasCbOrTcu && idx % 2 === 0) {
-        color = "#94a3b8";
+        color = idx % 3 === 0 ? "#94a3b8" : "#cbd5e1";
       } else if (isBroken && idx % 4 === 0) {
-        color = "#e2e8f0";
+        color = "#f1f5f9";
       }
 
       return {
@@ -702,12 +807,102 @@ function RealisticClouds({
         color,
       };
     });
-  }, [isOvercast, isBroken, isScattered, isFew, hasCbOrTcu, isNight]);
 
-  // Geser perlahan searah angin permukaan
+    // 2. Gugusan Awan Konvektif Menjulang Tinggi (CB / TCU) berdasarkan METAR RMK
+    const convectiveClouds: typeof regularClouds = [];
+
+    const addConvectiveTower = (cx: number, cz: number, kind: "CB" | "TCU") => {
+      // Tingkat 1: Dasar awan lebar & gelap
+      convectiveClouds.push({
+        x: cx,
+        y: baseAltitude + 4,
+        z: cz,
+        bounds: [62, 18, 62],
+        opacity: 0.9,
+        volume: 24,
+        segments: 18,
+        color: isNight ? "#1e293b" : "#64748b",
+      });
+
+      // Tingkat 2: Badan tengah menara konvektif
+      convectiveClouds.push({
+        x: cx + 6,
+        y: baseAltitude + 26,
+        z: cz - 5,
+        bounds: [50, 28, 50],
+        opacity: 0.88,
+        volume: 22,
+        segments: 16,
+        color: isNight ? "#334155" : "#94a3b8",
+      });
+
+      // Tingkat 3: Puncak kembang kol menjulang (TCU & CB)
+      convectiveClouds.push({
+        x: cx - 4,
+        y: baseAltitude + 48,
+        z: cz + 3,
+        bounds: [46, 22, 46],
+        opacity: 0.86,
+        volume: 20,
+        segments: 16,
+        color: isNight ? "#475569" : "#cbd5e1",
+      });
+
+      // Tingkat 4: Puncak Anvil melebar tinggi (khusus CB)
+      if (kind === "CB") {
+        convectiveClouds.push({
+          x: cx - 10,
+          y: baseAltitude + 66,
+          z: cz + 8,
+          bounds: [84, 16, 76],
+          opacity: 0.84,
+          volume: 26,
+          segments: 16,
+          color: isNight ? "#64748b" : "#e2e8f0",
+        });
+      }
+    };
+
+    convectiveCells.forEach((cell, i) => {
+      if (cell.sector === "OTF") {
+        // Tepat di atas runway / aerodrome
+        addConvectiveTower(0, 0, cell.kind);
+      } else if (cell.sector === "AREA") {
+        // Tersebar di 4 kuadran sekitar bandara
+        const areaAngles = [0.6, 2.2, 3.8, 5.3];
+        areaAngles.forEach((ang, idx) => {
+          const dist = 235 + idx * 15;
+          addConvectiveTower(
+            Math.cos(ang) * dist,
+            Math.sin(ang) * dist,
+            cell.kind,
+          );
+        });
+      } else {
+        // Arah mata angin spesifik dari RMK (S, SW, N, dll.)
+        const [vx, vz] = SECTOR_VECTORS[cell.sector];
+        const dist = 265 + (i % 2) * 20;
+        addConvectiveTower(vx * dist, vz * dist, cell.kind);
+      }
+    });
+
+    return { regularClouds, convectiveClouds };
+  }, [
+    isOvercast,
+    isBroken,
+    isScattered,
+    isFew,
+    isNight,
+    baseFeet,
+    convectiveCells,
+  ]);
+
+  const { regularClouds, convectiveClouds } = cloudData;
+
+  // Hanya awan lapisan umum yang bergeser perlahan searah angin permukaan
   useFrame((_, delta) => {
     const grp = groupRef.current;
-    if (!grp || cloudData.length === 0) return;
+    if (!grp || regularClouds.length === 0) return;
 
     const dt = Math.min(delta, 0.05);
     const toRad = THREE.MathUtils.degToRad(windDirDeg + 180);
@@ -716,44 +911,76 @@ function RealisticClouds({
     grp.position.x += Math.sin(toRad) * driftSpeed;
     grp.position.z -= Math.cos(toRad) * driftSpeed;
 
-    // Reset halus bila bergeser terlalu jauh agar tetap di atas area bandara
     if (Math.abs(grp.position.x) > 140 || Math.abs(grp.position.z) > 140) {
       grp.position.x = 0;
       grp.position.z = 0;
     }
   });
 
-  if (cloudData.length === 0) return null;
+  if (regularClouds.length === 0 && convectiveClouds.length === 0) return null;
 
   return (
-    <group ref={groupRef}>
-      <Clouds material={THREE.MeshLambertMaterial}>
-        {cloudData.map((c, i) => (
-          <Cloud
-            key={i}
-            position={[c.x, c.y, c.z]}
-            opacity={c.opacity}
-            speed={0.15}
-            volume={c.volume}
-            segments={c.segments}
-            bounds={c.bounds}
-            color={c.color}
-          />
-        ))}
-      </Clouds>
-    </group>
+    <>
+      {/* Lapisan awan umum dari AWOS (bergerak mengikuti angin) */}
+      {regularClouds.length > 0 && (
+        <group ref={groupRef}>
+          <Clouds material={THREE.MeshBasicMaterial}>
+            {regularClouds.map((c, i) => (
+              <Cloud
+                key={`reg-${i}`}
+                seed={i + 1}
+                position={[c.x, c.y, c.z]}
+                opacity={c.opacity}
+                speed={0.15}
+                volume={c.volume}
+                segments={c.segments}
+                bounds={c.bounds}
+                color={c.color}
+              />
+            ))}
+          </Clouds>
+        </group>
+      )}
+
+      {/* Sel CB / TCU dari METAR RMK (tetap terkunci di sektor arahnya) */}
+      {convectiveClouds.length > 0 && (
+        <Clouds material={THREE.MeshBasicMaterial}>
+          {convectiveClouds.map((c, i) => (
+            <Cloud
+              key={`cb-${i}`}
+              seed={100 + i}
+              position={[c.x, c.y, c.z]}
+              opacity={c.opacity}
+              speed={0.08}
+              volume={c.volume}
+              segments={c.segments}
+              bounds={c.bounds}
+              color={c.color}
+            />
+          ))}
+        </Clouds>
+      )}
+    </>
   );
 }
 
-// EFEK PETIR
-function LightningFX({ ltx }: { ltx: string }) {
+// EFEK PETIR & SEL AWAN BADAI (CB)
+function LightningFX({
+  ltx,
+  isNight = false,
+}: {
+  ltx: string;
+  isNight?: boolean;
+}) {
   const str = (ltx || "").toUpperCase();
   const lightRef = useRef<THREE.PointLight>(null);
+  const boltGroupRef = useRef<THREE.Group>(null);
+  const flashTimerRef = useRef(0);
 
   const pos = useMemo<[number, number, number]>(() => {
     let x = 0;
     let z = 0;
-    const dist = 350;
+    const dist = 320;
 
     if (/\bNE\b/.test(str)) {
       x = dist;
@@ -777,12 +1004,49 @@ function LightningFX({ ltx }: { ltx: string }) {
       x = -dist;
     }
 
-    return [x, 60, z];
+    return [x, 78, z];
   }, [str]);
 
-  useFrame(() => {
-    if (lightRef.current) {
-      lightRef.current.intensity = Math.random() > 0.95 ? 15000 : 0;
+  // Geometri garis sambaran petir zig-zag dari dasar awan menuju tanah
+  const boltPaths = useMemo(() => {
+    const createJaggedBolt = (offsetX: number, offsetZ: number) => {
+      const pts: THREE.Vector3[] = [];
+      const steps = 9;
+      let curX = offsetX;
+      let curZ = offsetZ;
+      for (let i = 0; i <= steps; i++) {
+        const t = i / steps;
+        const y = -10 - t * 68; // dari dasar awan sampai mendekati permukaan tanah
+        if (i > 0) {
+          curX += (Math.random() - 0.5) * 14;
+          curZ += (Math.random() - 0.5) * 14;
+        }
+        pts.push(new THREE.Vector3(curX, y, curZ));
+      }
+      return pts;
+    };
+
+    return [createJaggedBolt(-8, 4), createJaggedBolt(12, -6)];
+  }, []);
+
+  useFrame((_, delta) => {
+    const light = lightRef.current;
+    const boltGroup = boltGroupRef.current;
+    if (!light || !boltGroup) return;
+
+    if (flashTimerRef.current > 0) {
+      flashTimerRef.current -= delta;
+      // Efek kedip ganda khas petir alami
+      const flicker = Math.random() > 0.25 ? 1 : 0.15;
+      light.intensity = 35000 * flicker;
+      boltGroup.visible = flicker > 0.5;
+    } else {
+      light.intensity = 0;
+      boltGroup.visible = false;
+      // Picu sambaran acak tiap beberapa detik
+      if (Math.random() < delta * 0.45) {
+        flashTimerRef.current = 0.18 + Math.random() * 0.22;
+      }
     }
   });
 
@@ -790,13 +1054,73 @@ function LightningFX({ ltx }: { ltx: string }) {
 
   return (
     <group position={pos}>
-      <pointLight ref={lightRef} color="#a29bfe" distance={500} decay={2} />
-      <Clouds material={THREE.MeshLambertMaterial}>
+      {/* Cahaya kilatan di dalam awan */}
+      <pointLight
+        ref={lightRef}
+        position={[0, -5, 0]}
+        color="#c4b5fd"
+        distance={650}
+        decay={1.6}
+      />
+
+      {/* Sambaran kilat zig-zag */}
+      <group ref={boltGroupRef} visible={false}>
+        {boltPaths.map((pts, idx) => (
+          <Line
+            key={idx}
+            points={pts}
+            color="#e0e7ff"
+            lineWidth={idx === 0 ? 3 : 2}
+            toneMapped={false}
+          />
+        ))}
+      </group>
+
+      {/* Menara Cumulonimbus gelap khas badai petir */}
+      <Clouds material={THREE.MeshBasicMaterial}>
+        {/* Dasar awan hujan (paling gelap & pekat) */}
         <Cloud
+          seed={11}
+          position={[0, -8, 0]}
+          opacity={0.96}
+          speed={0.08}
+          volume={26}
+          segments={18}
+          bounds={[65, 18, 65]}
+          color={isNight ? "#0f172a" : "#1e293b"}
+        />
+        {/* Badan tengah menara konvektif */}
+        <Cloud
+          seed={22}
+          position={[8, 14, -6]}
+          opacity={0.94}
+          speed={0.08}
+          volume={24}
+          segments={16}
+          bounds={[55, 28, 55]}
+          color={isNight ? "#1e293b" : "#334155"}
+        />
+        {/* Puncak menara */}
+        <Cloud
+          seed={33}
+          position={[-6, 36, 4]}
           opacity={0.9}
-          speed={0.1}
-          bounds={[30, 20, 30]}
-          color="#2d3436"
+          speed={0.06}
+          volume={22}
+          segments={16}
+          bounds={[50, 22, 50]}
+          color={isNight ? "#273449" : "#475569"}
+        />
+        {/* Puncak Anvil (tetap lebih gelap dari awan cuaca normal) */}
+        <Cloud
+          seed={44}
+          position={[-12, 54, 8]}
+          opacity={0.88}
+          speed={0.05}
+          volume={28}
+          segments={16}
+          bounds={[85, 16, 78]}
+          color={isNight ? "#334155" : "#64748b"}
         />
       </Clouds>
     </group>
@@ -1372,31 +1696,33 @@ function RainFX({
   const dirVec = useMemo(() => new THREE.Vector3(), []);
   const quat = useMemo(() => new THREE.Quaternion(), []);
 
-  // Deteksi status & intensitas hujan dari PW (RWY 04/22) dan RAIN (04/MID/22)
+  // Deteksi status & intensitas hujan murni dari kode PW (RWY 04 & RWY 22)
   const { isRaining, intensity } = useMemo(() => {
-    const pw04 = (awosData?.site04?.pw ?? "").toUpperCase();
-    const pw22 = (awosData?.site22?.pw ?? "").toUpperCase();
-    const combinedPw = `${pw04} ${pw22}`;
+    const tokens = [awosData?.site04?.pw, awosData?.site22?.pw]
+      .filter(Boolean)
+      .flatMap((s) => String(s).toUpperCase().trim().split(/\s+/));
 
-    const hasRainCode = /(RA|DZ|SHRA|TSRA)/.test(combinedPw);
-    const maxRainMm = Math.max(
-      toFiniteNum(awosData?.site04?.rain) ?? 0,
-      toFiniteNum(awosData?.mid?.rain) ?? 0,
-      toFiniteNum(awosData?.site22?.rain) ?? 0,
+    // Abaikan kode vicinity (VC...) dan recent (RE...)
+    const activeRainTokens = tokens.filter(
+      (t) => !/^(VC|RE)/.test(t) && /^[+-]?(SH|TS)?(RA|DZ|RASN|DZRA)$/.test(t),
     );
 
-    if (!hasRainCode && maxRainMm <= 0) {
+    if (activeRainTokens.length === 0) {
       return { isRaining: false, intensity: 0 };
     }
 
-    // 1 = Gerimis/Ringan, 2 = Sedang, 3 = Lebat (+RA / TSRA / SHRA)
+    // 1 = Ringan (-RA, -SHRA, DZ), 2 = Sedang (RA, SHRA, TSRA, +DZ), 3 = Lebat (+RA, +SHRA, +TSRA)
     let level = 1;
-    if (/(\+RA|\+SHRA|\+TSRA|TSRA|SHRA)/.test(combinedPw) || maxRainMm >= 5) {
+    const hasHeavy = activeRainTokens.some(
+      (t) => t.startsWith("+") && !t.includes("DZ"),
+    );
+    const hasModerate = activeRainTokens.some(
+      (t) => (!t.startsWith("-") && !t.includes("DZ")) || t === "+DZ",
+    );
+
+    if (hasHeavy) {
       level = 3;
-    } else if (
-      (/\bRA\b/.test(combinedPw) && !/-RA/.test(combinedPw)) ||
-      maxRainMm >= 1
-    ) {
+    } else if (hasModerate) {
       level = 2;
     }
 
@@ -1490,6 +1816,7 @@ export default function Scene3D({
   resetCameraTrigger,
   hour,
   droneMode = false,
+  metarString,
 }: SceneProps) {
   const isNight = hour >= 18 || hour < 6;
   const isMorning = hour >= 6 && hour < 10;
@@ -1578,12 +1905,13 @@ export default function Scene3D({
         />
         <RealisticClouds
           skyString={skyString}
+          metarString={metarString ?? ""}
           isNight={isNight}
           windDirDeg={refWind.dir}
           windSpeedKt={refWind.speed}
         />
         <RainFX awosData={awosData} isNight={isNight} />
-        <LightningFX ltx={ltxData} />
+        <LightningFX ltx={ltxData} isNight={isNight} />
 
         {/* TANAH BERTEKSTUR RUMPUT */}
         <GrassGround />

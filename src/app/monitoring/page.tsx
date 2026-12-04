@@ -510,6 +510,7 @@ export default function MonitoringPage() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isWindLegendOpen, setIsWindLegendOpen] = useState(false);
+  const [isShearFormulaOpen, setIsShearFormulaOpen] = useState(false);
 
   const [visibleAircraftIds, setVisibleAircraftIds] =
     useState<string[]>(ALL_AIRCRAFT_IDS);
@@ -863,14 +864,6 @@ export default function MonitoringPage() {
     }
   }, [aircraftEvals, latestRow, soundEnabled, visibleAircraftIds]);
 
-  useEffect(() => {
-    if (toasts.length === 0) return;
-    const timer = setTimeout(() => {
-      setToasts((curr) => curr.slice(0, -1));
-    }, 10000);
-    return () => clearTimeout(timer);
-  }, [toasts]);
-
   const chartData = useMemo(() => {
     if (rows.length === 0) return [];
     const latestMs = new Date(rows[0].received_at).getTime();
@@ -988,7 +981,7 @@ export default function MonitoringPage() {
           {toasts.map((toast) => (
             <div
               key={toast.id}
-              className={`rounded-2xl p-4 shadow-2xl border-l-4 flex items-start justify-between gap-3 ${card} ${
+              className={`group relative overflow-hidden rounded-2xl p-4 shadow-2xl border-l-4 flex items-start justify-between gap-3 ${card} ${
                 toast.to === "AWAS"
                   ? "border-l-rose-600"
                   : toast.to === "SIAGA"
@@ -1001,9 +994,14 @@ export default function MonitoringPage() {
               <div className="min-w-0 flex-1 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <span
-                      className={`h-2.5 w-2.5 rounded-full shrink-0 ${LEVEL_META[toast.to].dotColor}`}
-                    />
+                    <span className="relative flex h-2.5 w-2.5 shrink-0">
+                      <span
+                        className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${LEVEL_META[toast.to].dotColor}`}
+                      />
+                      <span
+                        className={`relative inline-flex h-2.5 w-2.5 rounded-full ${LEVEL_META[toast.to].dotColor}`}
+                      />
+                    </span>
                     <p
                       className={`text-xs font-extrabold uppercase tracking-wide truncate ${textMain}`}
                     >
@@ -1046,8 +1044,34 @@ export default function MonitoringPage() {
               >
                 ✕
               </button>
+
+              {/* Progress bar hitung mundur 10 detik */}
+              <div
+                className={`absolute inset-x-0 bottom-0 h-1 ${
+                  isDark ? "bg-slate-800" : "bg-slate-100"
+                }`}
+              >
+                <div
+                  onAnimationEnd={(e) => {
+                    if (e.animationName === "toastCountdown") {
+                      setToasts((curr) =>
+                        curr.filter((t) => t.id !== toast.id),
+                      );
+                    }
+                  }}
+                  style={{ animation: "toastCountdown 10s linear forwards" }}
+                  className={`h-full group-hover:[animation-play-state:paused] ${LEVEL_META[toast.to].dotColor}`}
+                />
+              </div>
             </div>
           ))}
+
+          <style>{`
+            @keyframes toastCountdown {
+              from { width: 100%; }
+              to { width: 0%; }
+            }
+          `}</style>
         </div>
       )}
 
@@ -1881,7 +1905,7 @@ export default function MonitoringPage() {
                   Rekomendasi RWY IN USE
                 </h2>
                 <p className={`text-xs ${textSub}`}>
-                  AIP WALS • 044.4° / 224.4°
+                  AIP WALS • 44.4° / 224.4°
                 </p>
               </div>
               <span
@@ -2446,6 +2470,85 @@ export default function MonitoringPage() {
               <p className={`text-xs leading-relaxed ${textSub}`}>
                 {windShear.summary}
               </p>
+
+              {/* Kotak Rumus Vektor & Headwind */}
+              {/* Kotak Rumus Vektor & Headwind (Minimized by default) */}
+              <div className={`rounded-xl overflow-hidden ${subCard}`}>
+                <button
+                  type="button"
+                  onClick={() => setIsShearFormulaOpen((prev) => !prev)}
+                  className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left text-[11px] font-semibold transition hover:opacity-85 cursor-pointer"
+                >
+                  <span className={`flex items-center gap-1.5 ${textSub}`}>
+                    <span className="inline-flex items-center justify-center w-4 h-4 rounded-full text-[10px] font-mono font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
+                      ƒ
+                    </span>
+                    Rumus Perhitungan ΔVektor &amp; ΔHeadwind
+                  </span>
+                  <svg
+                    viewBox="0 0 24 24"
+                    className={`w-3.5 h-3.5 shrink-0 transition-transform ${textSub} ${
+                      isShearFormulaOpen ? "rotate-180" : ""
+                    }`}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
+                    <path
+                      d="M6 9l6 6 6-6"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                </button>
+
+                {isShearFormulaOpen && (
+                  <div
+                    className={`px-3 pb-2.5 pt-2 border-t space-y-1.5 font-mono text-[11px] ${divider} ${textSub}`}
+                  >
+                    {/* Rumus Δ Vektor */}
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div
+                        className={`inline-flex items-center font-semibold ${textMain}`}
+                      >
+                        <span className="mr-1.5">ΔV =</span>
+                        <span className="inline-flex items-stretch">
+                          <svg
+                            viewBox="0 0 12 18"
+                            className="h-[1.2em] w-[0.75em] shrink-0"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <path d="M1 10.5 L4.5 16.5 L11.5 0.75" />
+                          </svg>
+                          <span className="border-t-[1.5px] border-current pl-0.5 pt-[1px] leading-tight">
+                            V₁² + V₂² − 2·V₁·V₂·cos Δθ
+                          </span>
+                        </span>
+                      </div>
+                      <span className="text-[10px] opacity-75">
+                        V: kt • Δθ: selisih arah (°)
+                      </span>
+                    </div>
+
+                    {/* Rumus Δ Headwind */}
+                    <div
+                      className={`flex flex-wrap items-center justify-between gap-1.5 border-t pt-1.5 ${divider}`}
+                    >
+                      <div className={`font-semibold ${textMain}`}>
+                        ΔHW = |V₁·cos(θ₁ − 44.4°) − V₂·cos(θ₂ − 44.4°)|
+                      </div>
+                      <span className="text-[10px] opacity-75">
+                        44.4°: heading RWY 04
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               <div
                 className={`flex flex-wrap items-center justify-between gap-1 pt-2 border-t text-[11px] font-mono ${divider} ${textSub}`}
               >
