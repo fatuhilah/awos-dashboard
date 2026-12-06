@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 const SESSION_COOKIE = "wals_session";
-const SIX_HOURS_SEC = 6 * 60 * 60; // 21.600 detik (6 jam)
+const SESSION_DURATION_SEC = 24 * 60 * 60; // 86.400 detik (24 jam)
 
 async function signPayload(payload: string, secret: string): Promise<string> {
   const enc = new TextEncoder();
@@ -69,10 +69,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 3. Buat cookie sesi bertanda tangan (berlaku tepat 6 jam)
+    // 3. Buat cookie sesi bertanda tangan (berlaku 24 jam)
     const sessionSecret =
       process.env.AWOS_SESSION_SECRET || "wals-apt-pranoto-secret-key-96607";
-    const expiresAt = String(Date.now() + SIX_HOURS_SEC * 1000);
+    const expiresAt = String(Date.now() + SESSION_DURATION_SEC * 1000);
     const signature = await signPayload(expiresAt, sessionSecret);
 
     const res = NextResponse.json({ ok: true });
@@ -81,7 +81,7 @@ export async function POST(req: NextRequest) {
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
       path: "/",
-      maxAge: SIX_HOURS_SEC,
+      maxAge: SESSION_DURATION_SEC,
     });
 
     return res;
