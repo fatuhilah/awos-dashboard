@@ -239,6 +239,10 @@ function LoginForm() {
               {isSubmitting ? "Memverifikasi..." : "Login"}
             </button>
           </form>
+          {/* COPYRIGHT */}
+          <p className="mt-6 text-center text-xs text-white/75 font-medium tracking-wide">
+            Ⓒ 2026 Fatuh Hidayatullah
+          </p>
         </div>
       </div>
     </>
