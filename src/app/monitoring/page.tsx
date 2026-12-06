@@ -36,7 +36,7 @@ import { playStatusAlert, playTestBeep, unlockAudio } from "../../lib/sound";
 const BASE_URL = process.env.NEXT_PUBLIC_AWOS_SUPABASE_URL;
 const API_KEY = process.env.NEXT_PUBLIC_AWOS_SUPABASE_ANON_KEY;
 
-const AWOS_HISTORY_URL = `${BASE_URL}/rest/v1/awos_data?select=*&order=id.desc&limit=90&apikey=${API_KEY}`;
+const AWOS_HISTORY_URL = `${BASE_URL}/rest/v1/awos_data?select=*&order=id.desc&limit=420&apikey=${API_KEY}`;
 const LATEST_METAR_URL = `${BASE_URL}/rest/v1/metar_speci?select=*&report_type=eq.METAR&order=log_timestamp.desc&limit=1&apikey=${API_KEY}`;
 const LATEST_SPECI_URL = `${BASE_URL}/rest/v1/metar_speci?select=*&report_type=eq.SPECI&order=log_timestamp.desc&limit=1&apikey=${API_KEY}`;
 
@@ -520,7 +520,7 @@ export default function MonitoringPage() {
   const [rows, setRows] = useState<AwosRawRow[]>([]);
   const [selectedSensor, setSelectedSensor] = useState<SensorKey>("site04");
   const [trendInterval, setTrendInterval] = useState<TrendInterval>(5);
-  const [chartWindowMin, setChartWindowMin] = useState<30 | 60>(30);
+  const [chartWindowMin, setChartWindowMin] = useState<30 | 60 | 180 | 360>(30);
   const [activeMetrics, setActiveMetrics] = useState<
     Record<ChartMetric, boolean>
   >({
@@ -869,20 +869,30 @@ export default function MonitoringPage() {
     const latestMs = new Date(rows[0].received_at).getTime();
     const cutoffMs = latestMs - chartWindowMin * 60 * 1000;
 
-    return rows
+    const filtered = rows
       .filter((r) => new Date(r.received_at).getTime() >= cutoffMs)
-      .reverse()
-      .map((r) => {
-        const s = extractSensor(r, selectedSensor);
-        return {
-          time: formatTimeWita(r.received_at),
-          ws: s.ws,
-          wgs: s.wgs,
-          temp: s.temp,
-          qnh: s.qnh,
-          visKm: s.vis !== null ? round1(s.vis / 1000) : null,
-        };
-      });
+      .reverse();
+
+    // 30m & 1j: per 1 menit | 3j: per 3 menit | 6j: per 5 menit (titik terakhir selalu masuk)
+    const step = chartWindowMin === 360 ? 5 : chartWindowMin === 180 ? 3 : 1;
+    const sampled =
+      step === 1
+        ? filtered
+        : filtered.filter(
+            (_, idx) => idx % step === 0 || idx === filtered.length - 1,
+          );
+
+    return sampled.map((r) => {
+      const s = extractSensor(r, selectedSensor);
+      return {
+        time: formatTimeWita(r.received_at),
+        ws: s.ws,
+        wgs: s.wgs,
+        temp: s.temp,
+        qnh: s.qnh,
+        visKm: s.vis !== null ? round1(s.vis / 1000) : null,
+      };
+    });
   }, [rows, chartWindowMin, selectedSensor]);
 
   const windDirDelta =
@@ -1460,19 +1470,26 @@ export default function MonitoringPage() {
                   </div>
 
                   <div className={`inline-flex p-0.5 rounded-lg ${subCard}`}>
-                    {([30, 60] as const).map((min) => (
+                    {(
+                      [
+                        { min: 30, label: "30 Mnt" },
+                        { min: 60, label: "1 Jam" },
+                        { min: 180, label: "3 Jam" },
+                        { min: 360, label: "6 Jam" },
+                      ] as const
+                    ).map((opt) => (
                       <button
-                        key={min}
-                        onClick={() => setChartWindowMin(min)}
-                        className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer ${
-                          chartWindowMin === min
+                        key={opt.min}
+                        onClick={() => setChartWindowMin(opt.min)}
+                        className={`px-2.5 py-1 rounded-md text-xs font-semibold cursor-pointer transition ${
+                          chartWindowMin === opt.min
                             ? isDark
                               ? "bg-slate-700 text-white"
                               : "bg-white text-slate-900 shadow-xs"
                             : textSub
                         }`}
                       >
-                        {min === 60 ? "1 Jam" : "30 Mnt"}
+                        {opt.label}
                       </button>
                     ))}
                   </div>
